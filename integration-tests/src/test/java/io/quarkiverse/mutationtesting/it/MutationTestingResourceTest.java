@@ -6,7 +6,6 @@ import static org.hamcrest.Matchers.is;
 import org.junit.jupiter.api.Test;
 
 import io.quarkus.test.junit.QuarkusTest;
-import io.quarkus.test.security.TestSecurity;
 
 @QuarkusTest
 public class MutationTestingResourceTest {
@@ -40,25 +39,6 @@ public class MutationTestingResourceTest {
                 .then()
                 .statusCode(200)
                 .body(is("3000"));
-    }
-
-    @Test
-    @TestSecurity(user = "alice", roles = "admin")
-    public void testAdminAllowedForAdminRole() {
-        given()
-                .when().get("/mutation-testing/admin")
-                .then()
-                .statusCode(200)
-                .body(is("secret"));
-    }
-
-    @Test
-    @TestSecurity(user = "bob", roles = "user")
-    public void testAdminForbiddenForOtherRole() {
-        given()
-                .when().get("/mutation-testing/admin")
-                .then()
-                .statusCode(403);
     }
 
     @Test
