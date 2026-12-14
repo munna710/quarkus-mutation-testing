@@ -16,17 +16,53 @@
 */
 package io.quarkiverse.mutationtesting.it;
 
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.TransactionSynchronizationRegistry;
+import jakarta.transaction.Transactional;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.QueryParam;
 
 @Path("/mutation-testing")
 @ApplicationScoped
 public class MutationTestingResource {
-    // add some rest methods here
+    @Inject
+    DiscountService discountService;
+
+    @Inject
+    TransactionSynchronizationRegistry transactionRegistry;
 
     @GET
     public String hello() {
         return "Hello mutation-testing";
+    }
+
+    @GET
+    @Path("/price")
+    public long price(@QueryParam("unit") long unitPriceInCents, @QueryParam("quantity") int quantity) {
+        return discountService.priceInCents(unitPriceInCents, quantity);
+    }
+
+    @GET
+    @Path("/admin")
+    @RolesAllowed("admin")
+    public String admin() {
+        return "secret";
+    }
+
+    @GET
+    @Path("/transaction")
+    @Transactional
+    public boolean insideTransaction() {
+        return transactionRegistry.getTransactionStatus() == jakarta.transaction.Status.STATUS_ACTIVE;
+    }
+
+    @GET
+    @Path("/greet")
+    public String greet(@NotBlank @QueryParam("name") String name) {
+        return "Hello " + name;
     }
 }
