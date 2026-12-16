@@ -112,6 +112,14 @@ public class AnnotationMutationRunner {
         List<Target> targets = sample(scan(classes), sample);
         System.out.println("Mode: " + mode + ", test selection: " + select + ", annotation targets: " + targets.size());
 
+        Result reference = null;
+        long referenceMillis = 0;
+        if (mode.equals("dev")) {
+            long referenceStart = System.currentTimeMillis();
+            reference = new MavenExecutor(module, mavenArgs).run(null);
+            referenceMillis = System.currentTimeMillis() - referenceStart;
+        }
+
         long startupStart = System.currentTimeMillis();
         try (TestExecutor executor = mode.equals("dev") ? new DevModeExecutor(module, classes, port, select, mavenArgs)
                 : new MavenExecutor(module, mavenArgs)) {
@@ -124,6 +132,10 @@ public class AnnotationMutationRunner {
             if (baseline.status != Status.SURVIVED) {
                 System.out.println("The tests do not pass without mutants: " + baseline.failing);
                 System.exit(2);
+            }
+            if (reference == null) {
+                reference = baseline;
+                referenceMillis = baselineMillis;
             }
 
             List<Outcome> outcomes = new ArrayList<>();
@@ -146,6 +158,7 @@ public class AnnotationMutationRunner {
                 }
             }
             report(outcomes, System.currentTimeMillis() - totalStart, startupMillis + baselineMillis, csv);
+            compare(outcomes, System.currentTimeMillis() - startupStart, reference.testsRun, referenceMillis);
         }
     }
 
@@ -178,6 +191,21 @@ public class AnnotationMutationRunner {
         if (csv != null) {
             Files.write(csv, lines);
         }
+    }
+
+    /**
+     * Compares the mutation run with one normal run of the tests, which is one {@code mvn surefire:test}
+     * of the module without any mutant.
+     */
+    private static void compare(List<Outcome> outcomes, long mutationMillis, int referenceTests, long referenceMillis) {
+        long executions = outcomes.stream().mapToLong(o -> o.result.testsRun).sum();
+        double time = (double) mutationMillis / referenceMillis;
+        double tests = (double) executions / referenceTests;
+        System.out.printf("Normal test run: %d tests in %.1f s%n", referenceTests, referenceMillis / 1000.0);
+        System.out.printf("Mutation run: %d mutants, %d test executions in %.1f s, startup and baseline included%n",
+                outcomes.size(), executions, mutationMillis / 1000.0);
+        System.out.printf("Compared with the normal test run: %.1f times the time (%+.0f%%), %.1f times the test executions (%+.0f%%)%n",
+                time, (time - 1) * 100, tests, (tests - 1) * 100);
     }
 
     private static long count(List<Outcome> outcomes, Status status) {
