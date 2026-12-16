@@ -30,10 +30,15 @@ only works for what ArC reads from its own annotation store:
 ```
 mvn install -DskipTests
 cd integration-tests && mvn test && cd ..
-java spike/AnnotationMutationRunner.java integration-tests
+java spike/AnnotationMutationRunner.java integration-tests --mode=dev
 ```
 
 The runner expects a module whose tests pass and that has been compiled into `target/classes`. It needs JDK 25.
+
+`--mode=dev` starts `mvn quarkus:dev` once and runs every mutant inside that JVM, through the Dev MCP endpoint.
+`--mode=maven` (the default) starts `mvn surefire:test` for every mutant. A mutant is reported as `KILLED`, `SURVIVED`
+or `ERROR`. `ERROR` means the tests could not run, for example because the application did not start, and is tried
+once more before it is reported.
 
 ## Results so far
 
@@ -48,12 +53,21 @@ In `security-jwt-quickstart`, removing `@RolesAllowed({"User", "Admin"})` from `
 test. The tests call it with valid tokens (200) or invalid tokens (401, produced by authentication, not by the
 annotation). No test calls it without a token or with another role.
 
+## Time per mutant
+
+Starting Maven for every mutant costs 8 to 17 seconds per mutant. Inside one dev mode JVM the same mutants take 0.5 to
+2.6 seconds, and about 1 second on an application with 900 tests when only the test class of the mutated resource
+runs. The applications were generated for the measurement, see
+[spike/hot-jvm-measurements.md](spike/hot-jvm-measurements.md) for the method, the numbers and what they do not show.
+
 ## Limitations
 
 - Only method and parameter annotations are scanned, not constraints on fields.
-- Every mutant runs the whole test suite, and the time includes the Maven start. There is no test selection.
+- There is no real test selection. Every mutant runs the whole test suite, unless `--select=sibling` is used, which
+  relies on a naming convention.
+- `--mode=dev` depends on the Dev MCP tools of dev mode and was only tried with Quarkus 4.0.2.
 - Equivalent mutants are not handled.
-- Tested on a handful of targets, not on large projects.
+- Tested on two quickstarts and on generated applications, not on large real projects.
 - The spike uses the JDK ClassFile API. Quarkus code should use `io.smallrye.classfile` instead.
 
 ## License
