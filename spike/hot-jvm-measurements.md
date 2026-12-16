@@ -53,6 +53,21 @@ a full run.
 Every run reported exactly the expected result (three killed and two survived per domain, each mutant killed by the
 test written for it) and no run ended in error. In total about 1100 mutants were run in dev mode.
 
+## The same run on GitHub Actions
+
+The `Mutation spike` workflow runs the sample module and a generated application with 40 domains on an
+`ubuntu-latest` runner, and fails when the result is not the expected one. One run, on 2026-12-16:
+
+| Application | Mutants | Mode | Median per mutant | Mutants in total |
+|---|---|---|---|---|
+| `integration-tests` | 3 | `dev`, all tests | 0.41 s | 1 s |
+| 40 domains | 200 | `dev`, one test class | 0.54 s | 108 s |
+| 40 domains | 5, sampled | `maven`, all tests | 9.8 s | 49 s |
+
+The result was the expected one (120 killed, 80 survived, no error). The first attempt of that run failed before any
+mutant ran, because Maven Central answered 429 while dev mode downloaded `quarkus-devui`. Dev mode needs dependencies
+that the normal build does not download.
+
 ## What this shows
 
 - Keeping the JVM alive removes most of the cost per mutant. With the same tests it is 6 to 15 times less on the
