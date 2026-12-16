@@ -68,9 +68,15 @@ test written for it) and no run ended in error. In total about 1100 mutants were
   application starts more slowly and its restart inside dev mode costs more.
 - Every figure is a single run on a desktop machine (Ryzen 5 5600GT, 12 threads, JDK 25, Maven 4.0.0-rc-7, Quarkus
   4.0.2) that was busy with other work, with a load average between 6 and 17. Treat the numbers as orders of magnitude.
-- The time per mutant rose during the long runs (about 20% between the first and the last fifth of the 500 mutant
-  run, about 45% in the 200 mutant run with all tests). The cause was not investigated. It can be the load of the
-  machine or state that accumulates in the JVM.
+- The time per mutant rose during two of the long runs (about 20% between the first and the last fifth of the 500
+  mutant run, about 45% in the 200 mutant run with all tests). The rise came in steps, not gradually, and the load
+  average of the machine was near 17 at the end of the 500 mutant run. A second run of the 200 mutants with one test
+  class, with the load average steady between 7 and 8.5, did not show it: the median per tenth of the run went from
+  645 ms to 544 ms. The rise is therefore attributed to the load of the machine, not to the JVM.
+- In that second run the dev mode JVM was sampled with `jstat` every 5 seconds. It did no full garbage collection.
+  Classes of previous restarts were unloaded, but the lowest values of used metaspace still rose from 153 MB to 191 MB
+  over the 200 mutants, about 0.2 MB per mutant. Whether that is a leak or unloading that has not happened yet was
+  not determined. It did not affect the time in these runs and could matter in runs with thousands of mutants.
 - "One test class" is a naming convention (`FooResource` to `FooTest`) that happens to be right for the generated
   application. It is not a selection strategy. It only shows what a mutant costs when the right tests are known.
 - `--select=affected` uses the `runAffectedTests` tool of dev mode and ran every test for every mutant. In Quarkus
