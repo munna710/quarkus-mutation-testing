@@ -1,0 +1,84 @@
+name: Mutation spike
+
+on:
+  workflow_dispatch:
+    inputs:
+      domains:
+        description: 'Number of domains of the generated application (5 mutants and 9 tests each)'
+        default: '40'
+  pull_request:
+    paths:
+      - 'spike/**'
+      - '.github/workflows/mutation-spike.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  DOMAINS: ${{ inputs.domains || '40' }}
+
+jobs:
+  mutation:
+    name: Annotation mutants in dev mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: 'maven'
+
+      - name: Build the extension and the sample module
+        run: |
+          mvn -B install -DskipTests -Dno-format
+          mvn -B test -Dno-format -f integration-tests
+
+      - name: Mutants of the sample module
+        run: |
+          java spike/AnnotationMutationRunner.java integration-tests --mode=dev | tee sample.txt
+          grep -q "killed: 3, survived: 0, errors: 0" sample.txt
+
+      - name: Generate an application with ${{ env.DOMAINS }} domains
+        run: |
+          java spike/ScaleAppGenerator.java "$RUNNER_TEMP/scale-app" "$DOMAINS"
+          mvn -B test -f "$RUNNER_TEMP/scale-app"
+
+      - name: Mutants of the generated application in dev mode
+        run: |
+          java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --select=sibling | tee dev.txt
+          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), errors: 0" dev.txt
+
+      - name: Sample of the same mutants with one Maven build each
+        run: java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=maven --sample=5 | tee maven.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Annotation mutants, $DOMAINS domains"
+            echo '```'
+            for file in sample.txt dev.txt maven.txt; do
+              if [ -f "$file" ]; then
+                echo "$file"
+                head -n 2 "$file"
+                tail -n 2 "$file"
+                echo
+              fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Dev mode log
+        if: failure()
+        run: tail -n 100 integration-tests/target/mutation-dev-mode.log "$RUNNER_TEMP/scale-app/target/mutation-dev-mode.log" || true
