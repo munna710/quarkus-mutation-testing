@@ -242,16 +242,99 @@ The verdicts are the same in both columns: every `admin` mutant killed by the te
 mutant survived. On 100 domains the whole mutation run took 1.1 to 1.3 times the normal test run, and the time per
 mutant did not grow with the application.
 
-What this version does not do:
+### The other annotations and the choice of tests
 
-- Only `@RolesAllowed` on a method. `@Transactional` and the validation constraints need their own switch, in the
-  transaction interceptor and in the validator, and neither was tried.
-- The switched check applies the default security check of the application when there is one and no check
-  otherwise. A method that loses its annotation and then falls under an annotation of its class is not handled.
-- The test class is still chosen by the naming convention, and the subclasses are written by the runner, not by the
-  extension.
-- The storage is replaced in every test run of an application that has the extension, also when no mutant is
-  switched on.
+The first version only switched `@RolesAllowed` and chose the test class by the naming convention. Both were changed
+afterwards.
+
+- **Security.** `@DenyAll`, `@Authenticated` and `@PermissionsAllowed` go through the same storage as `@RolesAllowed`.
+- **Validation.** In tests the extension replaces the `Validator` bean. The replacement validates the method call as
+  before and leaves out the violations the mutant would not produce: those of the removed constraint on that
+  parameter or return value, or those found inside the value when `@Valid` is removed.
+- **Transactions.** There is no bean to replace, so the extension adds an interceptor binding to the methods
+  annotated with `@Transactional` and two interceptors, one right before and one right after the transactional
+  interceptor of Quarkus. While the mutant is active the inner one runs the method in the transaction of its caller,
+  or in none. The outer one throws the exception of the method again, so that the transaction of the caller is not
+  marked for rollback.
+- **Choice of tests.** The places where a mutant is switched are also where its annotation takes part in a call.
+  The extension records there which test class is running, during the run of the tests without mutants. A mutant
+  only runs with the test classes that reached its method, and a mutant that no test reaches is reported as
+  `NO_COVERAGE` without running anything.
+
+On the application with 40 domains, 200 mutants (80 `@RolesAllowed`, 80 `@NotBlank` on a parameter, 40
+`@Transactional`), one run each on the desktop machine:
+
+| Run | Mutants switched | Tests of the mutants | In all | Normal test run |
+|---|---|---|---|---|
+| `@RolesAllowed` only, test class by name | 80 of 200 | 6 s, 56 ms median | 18.5 s | 13.6 s |
+| With validation, test class by name | 160 of 200 | 5 s, 26 ms median | 11.9 s | 8.1 s |
+| With transactions, test class by name | 200 of 200 | 9 s, 39 ms median | 20.2 s | 12.5 s |
+| Same, test classes from coverage | 200 of 200 | 6 s, 25 ms median | 13.4 s | 8.1 s |
+
+The machine was not equally loaded in these runs, so the rows compare with their own normal test run and not with
+each other: the last two took 1.6 times their normal test run. Every mutant got the same result as with the mutation
+of the bytecode in dev mode: 120 killed and 80 survived, the same five results in every domain. In dev mode these
+mutants took about 600 ms each.
+
+The integration tests of this repository have two test classes for one resource, neither named after it. With the
+naming convention the switch mode skipped its three mutants. From coverage it runs the `@RolesAllowed` mutant with
+the security tests and the other two with the resource tests, and all three are killed.
+
+What it does not do:
+
+- An overloaded method is not switched, because the extension identifies a method by its name.
+- A method that loses its annotation and then falls under an annotation of its class is not switched. This goes for
+  security and for `@Transactional`.
+- A constraint declared in an interface or an abstract class is not switched.
+- `@Transactional` with `MANDATORY` or `NEVER`, and a transactional method that returns a `Uni`, a `Multi` or a
+  `CompletionStage`, are not switched.
+- Only the built-in constraints of `jakarta.validation.constraints` and `@Valid` were tried. A composed constraint
+  reports its violations under other annotations and would not be recognised.
+- The coverage is kept per test class, not per test method, and the subclasses are written by the runner, not by
+  the extension.
+- The beans are replaced and the interceptors added in every test run of an application that has the extension,
+  also when no mutant is switched on.
+- A test that passes in both subclasses without a mutant and fails in a run between them, because of what an
+  earlier run left behind, would still kill a mutant it should not. See the next section.
+
+### A real application
+
+The switch mode was then run on [ThrillhouseBot](https://github.com/devops-thiago/ThrillhouseBot) at commit
+`8b966288`, a Quarkus 3.40.1.2 application with Hibernate ORM, Flyway and an H2 database in its tests: 399 classes
+and 13072 tests, with 55 `@QuarkusTest` classes. The extension is built against Quarkus 4.0.2 and was added to a copy
+of the application as a test dependency, with no other change. The application has no security or validation
+annotations, so this run is about `@Transactional` only.
+
+It has 38 methods with `@Transactional`. Two are overloaded and were left out, and the coverage tied the other 36 to
+14 test classes. One run each on the desktop machine:
+
+| Run | Mutants | Time | Test executions |
+|---|---|---|---|
+| All the tests, no mutant | | 748 to 933 s in four runs | 13072 |
+| Switched at run time | 36 | 263 s | 794 |
+| Bytecode mutation, `mvn surefire:test` per mutant with the test classes that reach it | 38 | 1183 s, 27.8 s median | 908 |
+
+Both ways gave the same result for each of the 36 mutants: 19 killed, 17 survived. The run that records the coverage
+is the first row and is not part of the 263 s.
+
+Getting to the same result took three corrections, and each of them is something a generated application did not
+show:
+
+- **Annotations that are not inherited.** `@TestProfile` is read from the test class itself, so a subclass ran in
+  another application. The subclass now carries the annotations of the test class.
+- **Nested test classes.** Their tests are reported under the class they were written in, not under the subclass,
+  so the results are now read from what the extension records and not from the output of surefire.
+- **Tests that cannot run twice in one application.** The first complete run reported 26 killed. Seven of those
+  were wrong: one test of `DashboardResourceTest` and three of `WebhookDraftConversionDeliveryTest` pass the first
+  time and fail every time after it, whatever the mutant, because of counters and of deliveries that the application
+  has already seen. The subclass without a mutant ran first and did not notice. There are now two such subclasses per
+  test class, before and after its mutants, a test that fails in either is not counted, and the 7 mutants that only
+  such a test could decide were run once more, each in an application of its own with the mutant on from the start.
+  Those 7 runs took 14 to 21 s each and are in the 263 s.
+
+Of the 17 survivors, 13 are methods that only read. Their `@Transactional` changes nothing that these tests look at.
+The other four (`ReviewSessionPersistence#create` and `#update`, `SessionCostBackfill#backfill` and
+`SeenDeliveries#purgeExpired`) write, and survive in both modes.
 
 ## PIT on the same application
 
@@ -296,8 +379,11 @@ replace the other, because they do not create the same mutants.
 
 ## What this does not show
 
-- The applications are generated and uniform. They have no database, no Dev Services and no test resources. A real
-  application starts more slowly and its restart inside dev mode costs more.
+- The applications are generated and uniform, except for the one real application, which was only run in switch
+  mode and with the bytecode mutation, not in dev mode. The generated ones have no database, no Dev Services and no
+  test resources. A real application starts more slowly and its restart inside dev mode costs more.
+- One real application is one data point. It has no security or validation annotations, so those two switches were
+  only checked on the generated applications and in the tests of the extension.
 - Every figure is a single run on a desktop machine (Ryzen 5 5600GT, 12 threads, JDK 25, Maven 4.0.0-rc-7, Quarkus
   4.0.2) that was busy with other work, with a load average between 6 and 17. Treat the numbers as orders of magnitude.
 - The time per mutant rose during two of the long runs (about 20% between the first and the last fifth of the 500
@@ -332,12 +418,15 @@ java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --select=sibl
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=maven --sample=5 --csv=/tmp/maven.csv
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --batch
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --select=sibling '--include=Domain00[01]Resource'
-java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=switch
+java spike/ScaleAppGenerator.java /tmp/scale-app-switch 40 --with-extension
+(cd /tmp/scale-app-switch && mvn test-compile)
+java spike/AnnotationMutationRunner.java /tmp/scale-app-switch --mode=switch
+java spike/AnnotationMutationRunner.java /tmp/scale-app-switch --mode=maven --select=coverage
 ```
 
-`--mode=switch` and the test selection of Quarkus with the probe need the extension of this repository installed
-(`mvn install`) and added to the generated application as a dependency
-(`io.quarkiverse.mutationtesting:quarkus-mutation-testing:999-SNAPSHOT`). The run with `--select=affected` also needs
+`--mode=switch`, `--select=coverage` and the test selection of Quarkus with the probe need the extension of this
+repository installed (`mvn install`) and in the application as a dependency
+(`io.quarkiverse.mutationtesting:quarkus-mutation-testing:999-SNAPSHOT`), which `--with-extension` adds. The run with `--select=affected` also needs
 a Quarkus build that has the fix of quarkusio/quarkus#59455.
 
 In `dev` mode the application listens on port 18080 and the tests on 18081, and `--port` changes both. In `maven`

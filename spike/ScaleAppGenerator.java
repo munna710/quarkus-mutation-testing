@@ -9,7 +9,10 @@ import java.nio.file.Path;
  * ({@code @RolesAllowed} on {@code audit} and {@code @NotBlank} on {@code echo} are only tested on
  * the happy path), which gives a known answer to compare the runner against.
  * <p>
- * Usage: java ScaleAppGenerator.java OUTPUT_DIR DOMAINS
+ * {@code --with-extension} adds the mutation testing extension of this repository as a dependency, which
+ * the runner needs to switch mutants at run time. The extension must be installed first.
+ * <p>
+ * Usage: java ScaleAppGenerator.java OUTPUT_DIR DOMAINS [--with-extension]
  */
 public class ScaleAppGenerator {
 
@@ -273,6 +276,16 @@ public class ScaleAppGenerator {
             }
             """;
 
+    private static final String DEPENDENCIES = "<dependencies>\n";
+
+    private static final String EXTENSION = """
+                    <dependency>
+                        <groupId>io.quarkiverse.mutationtesting</groupId>
+                        <artifactId>quarkus-mutation-testing</artifactId>
+                        <version>999-SNAPSHOT</version>
+                    </dependency>
+            """;
+
     public static void main(String[] args) throws IOException {
         Path output = Path.of(args[0]).toAbsolutePath();
         int domains = Integer.parseInt(args[1]);
@@ -280,7 +293,12 @@ public class ScaleAppGenerator {
         Path test = output.resolve("src/test/java/org/acme/scale");
         Files.createDirectories(main);
         Files.createDirectories(test);
-        Files.writeString(output.resolve("pom.xml"), POM);
+        String pom = POM;
+        if (args.length > 2 && args[2].equals("--with-extension")) {
+            int dependencies = pom.lastIndexOf(DEPENDENCIES) + DEPENDENCIES.length();
+            pom = pom.substring(0, dependencies) + EXTENSION + pom.substring(dependencies);
+        }
+        Files.writeString(output.resolve("pom.xml"), pom);
         for (int i = 0; i < domains; i++) {
             String id = String.format("%03d", i);
             Files.writeString(main.resolve("Domain" + id + "Service.java"), SERVICE.replace("NNN", id));

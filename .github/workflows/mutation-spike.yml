@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       domains:
-        description: 'Number of domains of the generated application (5 mutants and 9 tests each)'
-        default: '40'
+        description: 'Sizes of the generated application, in domains (5 mutants and 9 tests each), separated by commas'
+        default: '40, 100, 200'
   pull_request:
     paths:
       - 'spike/**'
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        domains: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('[{0}]', inputs.domains)) || fromJSON('[40, 100, 200]') }}
+        domains: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('[{0}]', inputs.domains)) || fromJSON('[40]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -51,7 +51,12 @@ jobs:
       - name: Mutants of the sample module
         run: |
           java spike/AnnotationMutationRunner.java integration-tests --mode=dev | tee sample.txt
-          grep -q "killed: 3, survived: 0, errors: 0" sample.txt
+          grep -q "killed: 3, survived: 0, no coverage: 0, errors: 0" sample.txt
+
+      - name: Mutants of the sample module switched at run time
+        run: |
+          java spike/AnnotationMutationRunner.java integration-tests --mode=switch | tee sample-switch.txt
+          grep -q "killed: 3, survived: 0, no coverage: 0, errors: 0" sample-switch.txt
 
       - name: Generate an application with ${{ env.DOMAINS }} domains
         run: |
@@ -61,17 +66,26 @@ jobs:
       - name: Mutants of the generated application in dev mode
         run: |
           java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --select=sibling | tee dev.txt
-          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), errors: 0" dev.txt
+          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), no coverage: 0, errors: 0" dev.txt
+
+      - name: Mutants of the generated application switched at run time
+        run: |
+          java spike/ScaleAppGenerator.java "$RUNNER_TEMP/scale-app-switch" "$DOMAINS" --with-extension
+          mvn -B test-compile -f "$RUNNER_TEMP/scale-app-switch"
+          java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app-switch" --mode=switch | tee switch.txt
+          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), no coverage: 0, errors: 0" switch.txt
 
       - name: Mutants of the generated application in batches
         run: |
           java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --batch | tee batch.txt
-          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), errors: 0" batch.txt
+          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), no coverage: 0, errors: 0" batch.txt
 
       - name: Sample of the same mutants in dev mode with all the tests
+        if: github.event_name == 'workflow_dispatch'
         run: java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --sample=25 | tee dev-all.txt
 
       - name: Sample of the same mutants with one Maven build each
+        if: github.event_name == 'workflow_dispatch'
         run: java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=maven --sample=5 | tee maven.txt
 
       - name: Summary
@@ -80,7 +94,7 @@ jobs:
           {
             echo "### Annotation mutants, $DOMAINS domains"
             echo '```'
-            for file in sample.txt dev.txt batch.txt dev-all.txt maven.txt; do
+            for file in sample.txt sample-switch.txt dev.txt switch.txt batch.txt dev-all.txt maven.txt; do
               if [ -f "$file" ]; then
                 grep -E "^(Mode|Batches|Startup|Mutants|Mutant time|Normal test run|Mutation run|Compared)" "$file"
                 echo
@@ -92,3 +106,7 @@ jobs:
       - name: Dev mode log
         if: failure()
         run: tail -n 100 integration-tests/target/mutation-dev-mode.log "$RUNNER_TEMP/scale-app/target/mutation-dev-mode.log" || true
+
+      - name: Log of the run with the mutants switched at run time
+        if: failure()
+        run: tail -n 100 integration-tests/target/mutation-run.log "$RUNNER_TEMP/scale-app-switch/target/mutation-run.log" || true

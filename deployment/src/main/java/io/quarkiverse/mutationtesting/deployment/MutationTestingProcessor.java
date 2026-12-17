@@ -3,6 +3,7 @@ package io.quarkiverse.mutationtesting.deployment;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.AnnotationTarget;
 import org.jboss.jandex.AnnotationTransformation;
 import org.jboss.jandex.Declaration;
@@ -28,6 +29,10 @@ class MutationTestingProcessor {
 
     private static final String FEATURE = "mutation-testing";
     private static final String SWITCHABLE_SECURITY_CHECK_STORAGE = "io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage";
+    private static final String SWITCHABLE_VALIDATOR = "io.quarkiverse.mutationtesting.runtime.SwitchableValidator";
+    private static final String RUNTIME_PACKAGE = "io.quarkiverse.mutationtesting.runtime.";
+    private static final DotName SWITCHABLE_TRANSACTIONAL = DotName.createSimple(RUNTIME_PACKAGE + "SwitchableTransactional");
+    private static final DotName TRANSACTIONAL = DotName.createSimple("jakarta.transaction.Transactional");
 
     @BuildStep
     FeatureBuildItem feature() {
@@ -48,6 +53,41 @@ class MutationTestingProcessor {
             additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
                     .addBeanClass(SWITCHABLE_SECURITY_CHECK_STORAGE).build());
         }
+    }
+
+    @BuildStep(onlyIf = IsTest.class)
+    void makeValidationSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
+        if (capabilities.isPresent(Capability.HIBERNATE_VALIDATOR)) {
+            additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
+                    .addBeanClass(SWITCHABLE_VALIDATOR).build());
+        }
+    }
+
+    @BuildStep(onlyIf = IsTest.class)
+    void makeTransactionsSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans,
+            BuildProducer<AnnotationsTransformerBuildItem> transformers) {
+        if (!capabilities.isPresent(Capability.TRANSACTIONS)) {
+            return;
+        }
+        additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
+                .addBeanClasses(SWITCHABLE_TRANSACTIONAL.toString(),
+                        RUNTIME_PACKAGE + "SwitchableTransactionOuterInterceptor",
+                        RUNTIME_PACKAGE + "SwitchableTransactionInnerInterceptor")
+                .build());
+        transformers.produce(new AnnotationsTransformerBuildItem(
+                AnnotationTransformation.forMethods()
+                        .whenMethod(new Predicate<MethodInfo>() {
+                            @Override
+                            public boolean test(MethodInfo method) {
+                                return method.hasDeclaredAnnotation(TRANSACTIONAL);
+                            }
+                        })
+                        .transform(new Consumer<AnnotationTransformation.TransformationContext>() {
+                            @Override
+                            public void accept(AnnotationTransformation.TransformationContext context) {
+                                context.add(AnnotationInstance.builder(SWITCHABLE_TRANSACTIONAL).build());
+                            }
+                        })));
     }
 
     @BuildStep
