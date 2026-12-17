@@ -41,15 +41,17 @@ import java.util.stream.Stream;
  * dev mode JVM to run the tests for every mutant, through the Dev MCP endpoint. {@code --mode=switch}
  * changes no class file: it starts {@code mvn surefire:test} once, so the application starts once, and
  * switches each mutant on at run time through the mutation testing extension, which the module must
- * have as a dependency. Only {@code @RolesAllowed} on a method can be switched for now.
+ * have as a dependency. It chooses the tests of a mutant from the coverage that the extension records.
  * <p>
- * {@code --select} only applies to dev mode. {@code all} runs every test, {@code affected} uses the
- * dev mode tool that runs the tests affected by the changed classes, and {@code sibling} runs only
- * the test class named after the mutated class ({@code FooResource} to {@code FooTest}). The last
- * one is a naming convention, not a real selection strategy. It shows what a mutant costs when only
- * the right test class runs.
+ * {@code --select} applies to the other modes. {@code all} runs every test. In dev mode,
+ * {@code affected} uses the dev mode tool that runs the tests affected by the changed classes, and
+ * {@code sibling} runs only the test class named after the mutated class ({@code FooResource} to
+ * {@code FooTest}), which is a naming convention and not a real selection strategy. In Maven mode,
+ * {@code coverage} runs for a mutant only the test classes that reach its method, from the coverage
+ * that the last run in switch mode recorded, or from a run of all the tests when there is none.
  * <p>
- * Usage: java AnnotationMutationRunner.java MODULE_DIR [--mode=maven|dev|switch] [--select=all|affected|sibling]
+ * Usage: java AnnotationMutationRunner.java MODULE_DIR [--mode=maven|dev|switch]
+ * [--select=all|affected|sibling|coverage]
  * [--include=REGEX] [--batch] [--sample=N] [--port=N] [--csv=FILE] [MAVEN_ARGS...]
  * <p>
  * {@code --include} keeps only the mutants whose label matches, for example the classes changed in
@@ -204,9 +206,22 @@ public class AnnotationMutationRunner {
             referenceMillis = System.currentTimeMillis() - referenceStart;
         }
 
+        Map<String, Set<String>> testsReaching = null;
+        if (mode.equals("maven") && select.equals("coverage")) {
+            Path coverageFile = module.resolve("target/mutation-coverage.txt").toAbsolutePath();
+            if (!Files.exists(coverageFile)) {
+                new MavenExecutor(module, mavenArgs, Map.of(COVERAGE_FILE_VARIABLE, coverageFile.toString())).run(null);
+            }
+            testsReaching = testsReaching(coverageFile, module.resolve("target/test-classes"));
+            Set<String> reached = testsReaching.keySet();
+            List<Target> covered = targets.stream().filter(target -> reached.contains(methodOf(classes, target))).toList();
+            System.out.println("Mutants that no test reaches and are not run: " + (targets.size() - covered.size()));
+            targets = covered;
+        }
+
         long startupStart = System.currentTimeMillis();
         try (TestExecutor executor = mode.equals("dev") ? new DevModeExecutor(module, classes, port, select, mavenArgs)
-                : new MavenExecutor(module, mavenArgs)) {
+                : new MavenExecutor(module, mavenArgs, Map.of(), classes, testsReaching, targets)) {
             long startupMillis = System.currentTimeMillis() - startupStart;
             long baselineStart = System.currentTimeMillis();
             Result baseline = executor.baseline();
@@ -301,12 +316,11 @@ public class AnnotationMutationRunner {
                     skipped++;
                     continue;
                 }
-                String mutated = classes.relativize(target.classFile).toString().replace(".class", "").replace('/', '.');
-                String mutant = mutated + "#" + target.methodName + ":"
+                String mutant = methodOf(classes, target) + ":"
                         + target.annotation.substring(1, target.annotation.length() - 1).replace('/', '.')
                         + (target.parameterIndex < 0 ? "" : "@" + target.parameterIndex);
                 Set<String> usable = new TreeSet<>();
-                for (String testClass : testsReaching.getOrDefault(mutated + "#" + target.methodName, Set.of())) {
+                for (String testClass : testsReaching.getOrDefault(methodOf(classes, target), Set.of())) {
                     if (!canBeSubclassed(testClasses, testClass)) {
                         notSubclassed.add(testClass);
                         continue;
@@ -436,6 +450,12 @@ public class AnnotationMutationRunner {
             }
         }
         return testsReaching;
+    }
+
+    /** The method of a target the way the extension names it in the coverage: {@code <class>#<method>}. */
+    private static String methodOf(Path classes, Target target) {
+        return classes.relativize(target.classFile).toString().replace(".class", "").replace('/', '.') + "#"
+                + target.methodName;
     }
 
     /**
@@ -681,16 +701,44 @@ public class AnnotationMutationRunner {
         private final Path module;
         private final List<String> command;
         private final Map<String, String> environment;
+        private final Path classes;
+        private final Map<String, Set<String>> testsReaching;
+        private final List<Target> targets;
 
         MavenExecutor(Path module, List<String> mavenArgs) {
             this(module, mavenArgs, Map.of());
         }
 
         MavenExecutor(Path module, List<String> mavenArgs, Map<String, String> environment) {
+            this(module, mavenArgs, environment, null, null, List.of());
+        }
+
+        /**
+         * With {@code testsReaching}, a mutant only runs the test classes that reach its method, and the
+         * run without a mutant those that reach any of the targets.
+         */
+        MavenExecutor(Path module, List<String> mavenArgs, Map<String, String> environment, Path classes,
+                Map<String, Set<String>> testsReaching, List<Target> targets) {
             this.module = module;
             this.environment = environment;
+            this.classes = classes;
+            this.testsReaching = testsReaching;
+            this.targets = targets;
             this.command = new ArrayList<>(List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false"));
             this.command.addAll(mavenArgs);
+        }
+
+        private List<String> commandFor(Target target) {
+            if (testsReaching == null) {
+                return command;
+            }
+            Set<String> tests = new TreeSet<>();
+            for (Target each : target == null ? targets : List.of(target)) {
+                tests.addAll(testsReaching.getOrDefault(methodOf(classes, each), Set.of()));
+            }
+            List<String> selected = new ArrayList<>(command);
+            selected.add("-Dtest=" + String.join(",", tests));
+            return selected;
         }
 
         @Override
@@ -700,7 +748,8 @@ public class AnnotationMutationRunner {
 
         @Override
         public Result run(Target target) throws Exception {
-            ProcessBuilder builder = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true);
+            ProcessBuilder builder = new ProcessBuilder(commandFor(target)).directory(module.toFile())
+                    .redirectErrorStream(true);
             builder.environment().putAll(environment);
             Process process = builder.start();
             List<String> failing = new ArrayList<>();
