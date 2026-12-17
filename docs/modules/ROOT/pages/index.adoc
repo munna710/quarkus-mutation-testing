@@ -2,11 +2,37 @@
 
 include::./includes/attributes.adoc[]
 
-TIP: Describe what the extension does here.
+This extension checks that the tests of a Quarkus application notice when a security, transaction or validation
+annotation is gone.
+
+NOTE: The extension is experimental. Its configuration and its report can still change.
+
+== The problem
+
+Quarkus reads annotations such as `@RolesAllowed`, `@Transactional` and `@NotBlank` while it builds the application.
+A resource like this one is protected by one line:
+
+[source,java]
+----
+@GET
+@Path("/orders")
+@RolesAllowed("admin")
+public List<Order> orders() {
+    return service.list();
+}
+----
+
+A test that calls `/orders` as an administrator and expects `200` passes with the annotation, and still passes when
+somebody deletes it. Nothing in the test suite says that the resource is now open to everybody.
+
+An annotation mutant is the application with one of these annotations taken away. The extension runs the tests with
+each mutant. When a test fails, the mutant is killed, which means the tests check that annotation. When every test
+still passes, the mutant survived, and the tests would not notice the day the annotation is removed by mistake.
 
 == Installation
 
-To use this extension, add the `io.quarkiverse.mutationtesting:quarkus-mutation-testing` dependency to your build file.
+Add the `io.quarkiverse.mutationtesting:quarkus-mutation-testing` dependency to the build file of the application.
+Only the tests use it, so the `test` scope is enough.
 
 With Maven, add the following to your `pom.xml`:
 
@@ -16,16 +42,168 @@ With Maven, add the following to your `pom.xml`:
     <groupId>io.quarkiverse.mutationtesting</groupId>
     <artifactId>quarkus-mutation-testing</artifactId>
     <version>{project-version}</version>
+    <scope>test</scope>
 </dependency>
 ----
 
-With Gradle, add the following to your `build.gradle`:
+The extension needs Java 21 and Quarkus 3.40 or later, and the tests have to be `@QuarkusTest` classes.
 
-[source,gradle,subs=attributes+]
+== Running the mutants
+
+The mutants run inside the normal run of the tests, when `quarkus.mutation-testing.enabled` is `true`. There is no
+separate goal or task:
+
+[source,bash]
 ----
-implementation("io.quarkiverse.mutationtesting:quarkus-mutation-testing:{project-version}")
+mvn test -Dquarkus.mutation-testing.enabled=true
 ----
 
-== Usage
+The property is an ordinary Quarkus property that is read when the test application is built, so it can also be set
+with the environment variable `QUARKUS_MUTATION_TESTING_ENABLED`, or in `application.properties` for the test
+profile:
 
-TIP: Add a minimal usage example here.
+[source,properties]
+----
+%test.quarkus.mutation-testing.enabled=true
+----
+
+It works in continuous testing as well (`mvn quarkus:test -Dquarkus.mutation-testing.enabled=true`).
+
+With the property set, every `@QuarkusTest` class is repeated in the same application, without starting it again:
+
+. once without a mutant, to see which annotated methods the tests of the class reach,
+. once for every mutant in one of those methods,
+. once more without a mutant, to find the tests that do not pass a second time.
+
+A class whose tests reach no mutant runs only once.
+
+A test that fails while a mutant is active is what the run is looking for, so it is not reported as a failure and it
+does not fail the build. A test that fails without a mutant fails as it always does. The reports of the tests show
+every repetition, so the number of tests that ran is higher than in a run without mutants.
+
+== Reading the result
+
+The run ends with a summary. This is the one of the sample module of the extension:
+
+[source]
+----
+Mutation testing: 8 mutants, 3 killed, 1 survived, 1 undecided, 1 without coverage, 2 not switched
+No test notices when VerdictsResource#unchecked is no longer @RolesAllowed. Reached by: VerdictsTest
+No test reaches VerdictsResource#untested, which is @Transactional.
+Not decided for parameter 0 of VerdictsResource#once, which is @NotBlank: VerdictsTest#testBlankNameIsRejectedOnce() also fails without a mutant.
+Not tried for parameter 0 of Catalog#find, which is @NotBlank: the class has more than one method with this name.
+Tests that do not pass twice in the same application and so cannot decide a mutant: VerdictsTest#testBlankNameIsRejectedOnce()
+Mutation report: /work/orders/target/mutation-testing/mutations.tsv
+----
+
+Every mutant ends with one of five results:
+
+[cols="1,3,3"]
+|===
+|Result |Meaning |What to do
+
+|Killed
+|A test failed with the mutant and passes without it.
+|Nothing. The report names the test.
+
+|Survived
+|Tests reach the method, and all of them pass without the annotation.
+|Add the case the annotation exists for: a call with another role, a blank value, a failure that has to roll back.
+The summary names the test classes that reach the method, which is where the missing case probably belongs.
+
+|Without coverage
+|No test calls the method.
+|Write a test for the method, or leave the class out if it is not meant to be tested here.
+
+|Undecided
+|The tests that reach the method also fail without a mutant when they run a second time, so their failure says
+nothing about the mutant.
+|Make the test repeatable. Most often it depends on data that an earlier run left behind.
+
+|Not switched
+|The extension cannot take this annotation away while the application is running. The summary says why.
+|Nothing for now. See <<not-mutated>>.
+|===
+
+The same results are written to `mutation-testing/mutations.tsv` in the build directory, one mutant in every line,
+with the columns separated by tabs: result, class, method, method descriptor, annotation, index of the parameter
+(`-1` when the annotation is on the method) and the detail of the result. The tests that do not pass twice are
+listed in `non-repeatable-tests.txt` in the same directory.
+
+Every mutant that can be switched is also written to `mutations.xml` in that directory, in the format of the file
+with the same name that PIT writes, for the build servers and dashboards that already read it. The line of a mutant
+is the first line of the body of its method, because the class file does not say where an annotation is. An
+undecided mutant has the status `NOT_STARTED`, and a mutant that cannot be switched is left out.
+
+== Choosing what is mutated
+
+All three kinds of annotation are mutated in every class of the application. A kind can be switched off, and the
+classes can be chosen by name or by package:
+
+[source,properties]
+----
+quarkus.mutation-testing.mutators.transaction=false
+quarkus.mutation-testing.include-classes=org.acme.orders.**
+quarkus.mutation-testing.exclude-classes=LegacyOrderResource
+----
+
+A mutant that is not chosen does not appear in the report. The xref:config-reference.adoc[configuration reference]
+describes every property.
+
+[[not-mutated]]
+== What is mutated and what is not
+
+The extension takes away, one at a time:
+
+* `@RolesAllowed`, `@DenyAll`, `@Authenticated` and `@PermissionsAllowed` on a method,
+* `@Transactional` on a method,
+* `@Valid` and the constraints of `jakarta.validation.constraints` on a method or on a parameter.
+
+It leaves alone annotations on a class or on a field, constraints of other packages, the classes of the
+dependencies of the application and the test classes.
+
+Some mutants are found and reported as not switched, because switching the annotation off in the running application
+would not behave like deleting it:
+
+* the class has more than one method with the same name,
+* the class carries an annotation of the same kind, which would apply to the method once its own is gone,
+* a constraint is declared in an interface or in an abstract class,
+* `@Transactional` with `MANDATORY` or `NEVER`, which rejects a call instead of starting a transaction,
+* a transactional method returns its result later, for example as a `Uni`.
+
+A mutant that changes nothing for the application, such as a constraint that an earlier check already enforces, is
+not recognized as such. It is reported as survived.
+
+== Mutation testing with PIT
+
+https://pitest.org[PIT] changes the body of a method, for example a condition or a return value, and it works with
+the tests of a Quarkus application. It does not cover the annotations that Quarkus resolves when it builds the
+application, such as the ones above.
+
+This extension does the opposite: it leaves the code of the methods alone and only takes annotations away. The two
+answer different questions and can be used in the same project.
+
+== What a run costs
+
+A mutant does not start the application again. It repeats the test classes that reach its method, so a test class
+that reaches three mutants runs five times. In the sample module, the 10 tests become 38 executions for 8 mutants,
+5 of which are tried.
+
+The approach was measured with a prototype before the mutants ran inside the run of the tests. On generated
+applications, a mutant that was switched on in an application that was already started cost 25 to 50 milliseconds,
+against 8 to 17 seconds for a mutant that starts Maven and the application again. On one real application with a
+database and 13072 tests, 36 `@Transactional` mutants took 263 seconds, while one run of the tests took 750 to 930
+seconds.
+
+These figures are single runs on one desktop machine, mostly on generated applications, and they were not repeated
+with the current implementation. Take them as orders of magnitude. The
+https://github.com/quarkiverse/quarkus-mutation-testing/blob/main/spike/hot-jvm-measurements.md[measurements]
+describe the method, the numbers and what they do not show.
+
+== Not checked yet
+
+The run inside the tests was tried with Maven, in a normal run of the tests and in continuous testing. It was not
+tried with Gradle, from an IDE, or with tests that run in parallel.
+
+Only `@QuarkusTest` classes are repeated, so tests written with `QuarkusExtensionTest`, which are the tests of an
+extension, do not run the mutants.
