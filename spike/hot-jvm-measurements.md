@@ -242,16 +242,60 @@ The verdicts are the same in both columns: every `admin` mutant killed by the te
 mutant survived. On 100 domains the whole mutation run took 1.1 to 1.3 times the normal test run, and the time per
 mutant did not grow with the application.
 
-What this version does not do:
+### The other annotations and the choice of tests
 
-- Only `@RolesAllowed` on a method. `@Transactional` and the validation constraints need their own switch, in the
-  transaction interceptor and in the validator, and neither was tried.
-- The switched check applies the default security check of the application when there is one and no check
-  otherwise. A method that loses its annotation and then falls under an annotation of its class is not handled.
-- The test class is still chosen by the naming convention, and the subclasses are written by the runner, not by the
-  extension.
-- The storage is replaced in every test run of an application that has the extension, also when no mutant is
-  switched on.
+The first version only switched `@RolesAllowed` and chose the test class by the naming convention. Both were changed
+afterwards.
+
+- **Security.** `@DenyAll`, `@Authenticated` and `@PermissionsAllowed` go through the same storage as `@RolesAllowed`.
+- **Validation.** In tests the extension replaces the `Validator` bean. The replacement validates the method call as
+  before and leaves out the violations the mutant would not produce: those of the removed constraint on that
+  parameter or return value, or those found inside the value when `@Valid` is removed.
+- **Transactions.** There is no bean to replace, so the extension adds an interceptor binding to the methods
+  annotated with `@Transactional` and two interceptors, one right before and one right after the transactional
+  interceptor of Quarkus. While the mutant is active the inner one runs the method in the transaction of its caller,
+  or in none. The outer one throws the exception of the method again, so that the transaction of the caller is not
+  marked for rollback.
+- **Choice of tests.** The places where a mutant is switched are also where its annotation takes part in a call.
+  The extension records there which test class is running, during the run of the tests without mutants. A mutant
+  only runs with the test classes that reached its method, and a mutant that no test reaches is reported as
+  `NO_COVERAGE` without running anything.
+
+On the application with 40 domains, 200 mutants (80 `@RolesAllowed`, 80 `@NotBlank` on a parameter, 40
+`@Transactional`), one run each on the desktop machine:
+
+| Run | Mutants switched | Tests of the mutants | In all | Normal test run |
+|---|---|---|---|---|
+| `@RolesAllowed` only, test class by name | 80 of 200 | 6 s, 56 ms median | 18.5 s | 13.6 s |
+| With validation, test class by name | 160 of 200 | 5 s, 26 ms median | 11.9 s | 8.1 s |
+| With transactions, test class by name | 200 of 200 | 9 s, 39 ms median | 20.2 s | 12.5 s |
+| Same, test classes from coverage | 200 of 200 | 6 s, 25 ms median | 13.4 s | 8.1 s |
+
+The machine was not equally loaded in these runs, so the rows compare with their own normal test run and not with
+each other: the last two took 1.6 times their normal test run. Every mutant got the same result as with the mutation
+of the bytecode in dev mode: 120 killed and 80 survived, the same five results in every domain. In dev mode these
+mutants took about 600 ms each.
+
+The integration tests of this repository have two test classes for one resource, neither named after it. With the
+naming convention the switch mode skipped its three mutants. From coverage it runs the `@RolesAllowed` mutant with
+the security tests and the other two with the resource tests, and all three are killed.
+
+What it does not do:
+
+- An overloaded method is not switched, because the extension identifies a method by its name.
+- A method that loses its annotation and then falls under an annotation of its class is not switched. This goes for
+  security and for `@Transactional`.
+- A constraint declared in an interface or an abstract class is not switched.
+- `@Transactional` with `MANDATORY` or `NEVER`, and a transactional method that returns a `Uni`, a `Multi` or a
+  `CompletionStage`, are not switched.
+- Only the built-in constraints of `jakarta.validation.constraints` and `@Valid` were tried. A composed constraint
+  reports its violations under other annotations and would not be recognised.
+- The coverage is kept per test class, not per test method, and the subclasses are written by the runner, not by
+  the extension.
+- The beans are replaced and the interceptors added in every test run of an application that has the extension,
+  also when no mutant is switched on.
+- No application with a database was tried, so the transaction switch was only checked through the transaction
+  status and key, not through data that is or is not written.
 
 ## PIT on the same application
 
