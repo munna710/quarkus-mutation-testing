@@ -64,6 +64,21 @@ public class MutantCoverageTest {
     }
 
     @Test
+    public void aFileThatWasStartedAgainGetsWhatTheSameApplicationRecordedBefore() throws IOException {
+        System.setProperty(MutantCoverage.CURRENT_TEST_PROPERTY, "org.acme.FirstTest");
+        RestAssured.get("/covered/admin").then().statusCode(403);
+        RestAssured.get("/covered/save").then().statusCode(200);
+        Files.delete(coverage);
+
+        RestAssured.get("/covered/admin").then().statusCode(403);
+        RestAssured.get("/covered/save").then().statusCode(200);
+
+        assertThat(Files.readAllLines(coverage)).containsExactlyInAnyOrder(
+                "org.acme.FirstTest\t" + RESOURCE + "#admin",
+                "org.acme.FirstTest\t" + RESOURCE + "#save");
+    }
+
+    @Test
     public void nothingIsRecordedOutsideATest() {
         System.clearProperty(MutantCoverage.CURRENT_TEST_PROPERTY);
 

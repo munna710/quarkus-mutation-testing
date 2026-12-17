@@ -41,6 +41,11 @@
             <artifactId>junit-platform-launcher</artifactId>
             <optional>true</optional>
         </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter-api</artifactId>
+            <optional>true</optional>
+        </dependency>
     </dependencies>
 
     <build>

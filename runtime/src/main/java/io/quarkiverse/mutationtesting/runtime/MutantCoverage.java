@@ -12,6 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * Records which test classes reach the methods whose annotation mutants can be switched at run time, so
  * that a mutant is only tried with the tests that can notice it.
  * <p>
+ * A line is written once. When the file is gone, because another run of the tests started in the same
+ * JVM, as in continuous testing, everything is written again.
+ * <p>
  * Nothing is recorded unless a file is named, by the system property or by the environment variable, and
  * a test is running. The running test class is kept in a system property, because the code that runs
  * the tests does not share a class loader with the application. Every line of the file is a test class
@@ -39,9 +42,13 @@ public final class MutantCoverage {
         if (test == null) {
             return;
         }
+        Path path = Path.of(file);
+        if (!Files.exists(path)) {
+            RECORDED.clear();
+        }
         String line = test + "\t" + className + "#" + methodName;
         if (RECORDED.add(file + "\t" + line)) {
-            append(Path.of(file), line);
+            append(path, line);
         }
     }
 

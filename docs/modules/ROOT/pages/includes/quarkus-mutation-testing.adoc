@@ -7,6 +7,31 @@ h|[.header-title]##Configuration property##
 h|Type
 h|Default
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-enabled]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-enabled[`+++quarkus.mutation-testing.enabled+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.enabled+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether the tests are repeated with every annotation mutant of the application.
+
+When it is set, every `@QuarkusTest` class runs once more for each mutant that its tests reach, in the same run of the tests and without starting the application again. A test that fails with a mutant kills it and does not fail the build. The result is written to `mutation-testing/mutations.tsv` in the build directory and summed up at the end of the run.
+
+It only has an effect on the tests, so it can be set for a profile, on the command line or by an environment variable.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_ENABLED+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_ENABLED+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++false+++`
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]

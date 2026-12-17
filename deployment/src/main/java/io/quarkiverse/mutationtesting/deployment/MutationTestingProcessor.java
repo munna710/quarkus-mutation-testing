@@ -1,5 +1,10 @@
 package io.quarkiverse.mutationtesting.deployment;
 
+import java.lang.constant.ClassDesc;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -11,8 +16,17 @@ import org.jboss.jandex.DotName;
 import org.jboss.jandex.MethodInfo;
 import org.jboss.logging.Logger;
 
+import io.quarkiverse.mutationtesting.runtime.Mutant;
+import io.quarkiverse.mutationtesting.runtime.MutationReport;
+import io.quarkiverse.mutationtesting.runtime.MutationRun;
 import io.quarkiverse.mutationtesting.runtime.MutationTestingBuildTimeConfig;
 import io.quarkiverse.mutationtesting.runtime.RequestTargetProbe;
+import io.quarkiverse.mutationtesting.runtime.Switchability;
+import io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage;
+import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionInnerInterceptor;
+import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionOuterInterceptor;
+import io.quarkiverse.mutationtesting.runtime.SwitchableTransactional;
+import io.quarkiverse.mutationtesting.runtime.SwitchableValidator;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.AnnotationsTransformerBuildItem;
 import io.quarkus.deployment.Capabilities;
@@ -20,19 +34,27 @@ import io.quarkus.deployment.Capability;
 import io.quarkus.deployment.IsTest;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
+import io.quarkus.deployment.builditem.ApplicationArchivesBuildItem;
+import io.quarkus.deployment.builditem.BytecodeTransformerBuildItem;
+import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.deployment.builditem.GeneratedResourceBuildItem;
+import io.quarkus.deployment.pkg.builditem.OutputTargetBuildItem;
 import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
+import io.smallrye.classfile.Annotation;
+import io.smallrye.classfile.AnnotationElement;
+import io.smallrye.classfile.Attributes;
+import io.smallrye.classfile.ClassFile;
+import io.smallrye.classfile.ClassModel;
+import io.smallrye.classfile.ClassTransform;
+import io.smallrye.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 
 class MutationTestingProcessor {
 
     private static final Logger LOG = Logger.getLogger(MutationTestingProcessor.class);
 
     private static final String FEATURE = "mutation-testing";
-    private static final String SWITCHABLE_SECURITY_CHECK_STORAGE = "io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage";
-    private static final String SWITCHABLE_VALIDATOR = "io.quarkiverse.mutationtesting.runtime.SwitchableValidator";
-    private static final String RUNTIME_PACKAGE = "io.quarkiverse.mutationtesting.runtime.";
-    private static final DotName SWITCHABLE_TRANSACTIONAL = DotName.createSimple(RUNTIME_PACKAGE + "SwitchableTransactional");
-    private static final DotName TRANSACTIONAL = DotName.createSimple("jakarta.transaction.Transactional");
+    private static final ClassDesc MUTATION_RUN = ClassDesc.ofDescriptor(MutationRun.class.descriptorString());
 
     @BuildStep
     FeatureBuildItem feature() {
@@ -51,7 +73,7 @@ class MutationTestingProcessor {
     void makeSecurityChecksSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
         if (capabilities.isPresent(Capability.SECURITY)) {
             additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
-                    .addBeanClass(SWITCHABLE_SECURITY_CHECK_STORAGE).build());
+                    .addBeanClass(SwitchableSecurityCheckStorage.class).build());
         }
     }
 
@@ -59,7 +81,7 @@ class MutationTestingProcessor {
     void makeValidationSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
         if (capabilities.isPresent(Capability.HIBERNATE_VALIDATOR)) {
             additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
-                    .addBeanClass(SWITCHABLE_VALIDATOR).build());
+                    .addBeanClass(SwitchableValidator.class).build());
         }
     }
 
@@ -70,24 +92,65 @@ class MutationTestingProcessor {
             return;
         }
         additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
-                .addBeanClasses(SWITCHABLE_TRANSACTIONAL.toString(),
-                        RUNTIME_PACKAGE + "SwitchableTransactionOuterInterceptor",
-                        RUNTIME_PACKAGE + "SwitchableTransactionInnerInterceptor")
+                .addBeanClasses(SwitchableTransactional.class, SwitchableTransactionOuterInterceptor.class,
+                        SwitchableTransactionInnerInterceptor.class)
                 .build());
         transformers.produce(new AnnotationsTransformerBuildItem(
                 AnnotationTransformation.forMethods()
                         .whenMethod(new Predicate<MethodInfo>() {
                             @Override
                             public boolean test(MethodInfo method) {
-                                return method.hasDeclaredAnnotation(TRANSACTIONAL);
+                                return method.hasDeclaredAnnotation(DotNames.TRANSACTIONAL);
                             }
                         })
                         .transform(new Consumer<AnnotationTransformation.TransformationContext>() {
                             @Override
                             public void accept(AnnotationTransformation.TransformationContext context) {
-                                context.add(AnnotationInstance.builder(SWITCHABLE_TRANSACTIONAL).build());
+                                context.add(AnnotationInstance.builder(DotNames.SWITCHABLE_TRANSACTIONAL).build());
                             }
                         })));
+    }
+
+    /**
+     * Lists the mutants of the application for the tests and marks every {@code @QuarkusTest} class, or
+     * annotation that carries it, so that JUnit repeats the class for the mutants that its tests reach.
+     */
+    @BuildStep(onlyIf = IsTest.class)
+    void repeatTestClassesForTheMutants(MutationTestingBuildTimeConfig config, ApplicationArchivesBuildItem archives,
+            CombinedIndexBuildItem combinedIndex, OutputTargetBuildItem outputTarget,
+            BuildProducer<GeneratedResourceBuildItem> resources,
+            BuildProducer<BytecodeTransformerBuildItem> transformers) {
+        if (!config.enabled()) {
+            return;
+        }
+        Map<Mutant, Switchability> mutants = MutantDiscovery.mutants(archives.getRootArchive().getIndex());
+        resources.produce(new GeneratedResourceBuildItem(MutationReport.MUTANTS_RESOURCE,
+                String.join("\n", MutationReport.lines(MutationReport.of(mutants).entries()))
+                        .getBytes(StandardCharsets.UTF_8)));
+
+        String report = outputTarget.getOutputDirectory().resolve("mutation-testing").resolve("mutations.tsv")
+                .toAbsolutePath().toString();
+        for (AnnotationInstance quarkusTest : combinedIndex.getIndex().getAnnotations(DotNames.QUARKUS_TEST)) {
+            if (quarkusTest.target().kind() != AnnotationTarget.Kind.CLASS) {
+                continue;
+            }
+            transformers.produce(new BytecodeTransformerBuildItem.Builder()
+                    .setClassToTransform(quarkusTest.target().asClass().name().toString())
+                    .setInputTransformer((className, original) -> withMutationRun(original, report))
+                    .build());
+        }
+    }
+
+    private static byte[] withMutationRun(byte[] original, String report) {
+        ClassFile classFile = ClassFile.of();
+        ClassModel model = classFile.parse(original);
+        List<Annotation> annotations = new ArrayList<>(model.findAttribute(Attributes.runtimeVisibleAnnotations())
+                .map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of()));
+        annotations.add(Annotation.of(MUTATION_RUN, AnnotationElement.ofString("report", report)));
+        return classFile.transformClass(model, ClassTransform
+                .dropping(element -> element instanceof RuntimeVisibleAnnotationsAttribute)
+                .andThen(ClassTransform.endHandler(builder -> builder
+                        .with(RuntimeVisibleAnnotationsAttribute.of(annotations)))));
     }
 
     @BuildStep

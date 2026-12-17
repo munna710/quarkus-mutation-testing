@@ -1,5 +1,8 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -8,11 +11,12 @@ import org.junit.platform.engine.support.descriptor.ClassSource;
 import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
+import org.junit.platform.launcher.TestPlan;
 
 /**
- * Tells the application which test class is running, for {@link MutantCoverage}, and records how every
- * test ended, for {@link MutantResults}. JUnit finds this listener through the service loader whenever
- * the extension is on the test class path.
+ * Tells the application which test class is running, for {@link MutantCoverage}, records how every
+ * test ended, for {@link MutantResults}, and sums up the mutation report when the tests are over. JUnit
+ * finds this listener through the service loader whenever the extension is on the test class path.
  */
 public class CurrentTestListener implements TestExecutionListener {
 
@@ -53,6 +57,26 @@ public class CurrentTestListener implements TestExecutionListener {
         if (start != null && source != null) {
             MutantResults.finished(start.mutant, source.getClassName(), source.getMethodName(), status,
                     (System.nanoTime() - start.nanos) / 1_000_000);
+        }
+    }
+
+    @Override
+    public void testPlanExecutionFinished(TestPlan testPlan) {
+        String report = System.clearProperty(MutantInvocations.REPORT_PROPERTY);
+        if (report == null) {
+            return;
+        }
+        MutantInvocations.forgetTheCoverageNextTo(Path.of(report));
+        if (!Files.exists(Path.of(report))) {
+            return;
+        }
+        try {
+            for (String line : MutationReport.summary(MutationReport.read(Path.of(report)))) {
+                System.out.println(line);
+            }
+            System.out.println("Mutation report: " + report);
+        } catch (IOException e) {
+            System.out.println("Could not read the mutation report in " + report + ": " + e);
         }
     }
 
