@@ -148,6 +148,28 @@ public interface MutationTestingBuildTimeConfig {
     }
 
     /**
+     * Running the mutants in the background after continuous testing passes.
+     */
+    ContinuousTesting continuousTesting();
+
+    interface ContinuousTesting {
+
+        /**
+         * Whether the mutants of the classes that changed run in the background after continuous testing
+         * passes.
+         */
+        @WithDefault("false")
+        boolean enabled();
+
+        /**
+         * The time, counted from the first test class, after which a background run from continuous testing
+         * tries no further mutant.
+         */
+        @WithDefault("30s")
+        Duration timeBudget();
+    }
+
+    /**
      * The annotation mutant to apply during augmentation, written as
      * {@code <fully qualified class>#<method>:<fully qualified annotation>}.
      * The annotation is removed from that method before the CDI container and the other

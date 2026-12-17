@@ -158,6 +158,16 @@ has a *Run* button to try only that mutant again and update its result in the re
 set, and continuous testing does not have to be started. The other properties of the extension apply, so a run can be
 kept short with `quarkus.mutation-testing.time-budget` or `quarkus.mutation-testing.max-mutants`.
 
+In the dev mode console, pressing `m` starts the same run of all mutants in the background. When continuous testing
+is running, you can also run only the mutants of the classes that changed in the background after the tests pass,
+within a time budget (30 seconds by default):
+
+[source,properties]
+----
+quarkus.mutation-testing.continuous-testing.enabled=true
+quarkus.mutation-testing.continuous-testing.time-budget=30s
+----
+
 == Choosing what is mutated
 
 All three kinds of annotation are mutated in every class of the application. A kind can be switched off, and the

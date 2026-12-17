@@ -303,6 +303,48 @@ endif::add-copy-button-to-env-var[]
 |string
 |`+++mutation-testing+++`
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-continuous-testing-enabled]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-continuous-testing-enabled[`+++quarkus.mutation-testing.continuous-testing.enabled+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.continuous-testing.enabled+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether the mutants of the classes that changed run in the background after continuous testing passes.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_CONTINUOUS_TESTING_ENABLED+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_CONTINUOUS_TESTING_ENABLED+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++false+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-continuous-testing-time-budget]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-continuous-testing-time-budget[`+++quarkus.mutation-testing.continuous-testing.time-budget+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.continuous-testing.time-budget+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The time, counted from the first test class, after which a background run from continuous testing tries no further mutant.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_CONTINUOUS_TESTING_TIME_BUDGET+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_CONTINUOUS_TESTING_TIME_BUDGET+++`
+endif::add-copy-button-to-env-var[]
+--
+|link:https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/Duration.html[Duration] link:#duration-note-anchor-quarkus-mutation-testing_quarkus-mutation-testing[icon:question-circle[title=More information about the Duration format]]
+|`+++30S+++`
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]
