@@ -345,6 +345,48 @@ endif::add-copy-button-to-env-var[]
 |link:https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/Duration.html[Duration] link:#duration-note-anchor-quarkus-mutation-testing_quarkus-mutation-testing[icon:question-circle[title=More information about the Duration format]]
 |`+++30S+++`
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-scope]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-scope[`+++quarkus.mutation-testing.scope+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.scope+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether every selected class is mutated (`all`) or only the classes whose source file changed since `changed.base` (`changed`).
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_SCOPE+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_SCOPE+++`
+endif::add-copy-button-to-env-var[]
+--
+a|`all`, `changed`
+|`+++all+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-changed-base]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-changed-base[`+++quarkus.mutation-testing.changed.base+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.changed.base+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Git ref to compare against when `scope=changed`. When omitted, the extension uses the merge base with the default branch (`origin/HEAD`, `origin/main`, `origin/master`, `main`, `master`, or `HEAD~1`).
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_CHANGED_BASE+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_CHANGED_BASE+++`
+endif::add-copy-button-to-env-var[]
+--
+|string
+|
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]

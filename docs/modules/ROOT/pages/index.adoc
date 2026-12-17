@@ -204,6 +204,53 @@ reported as without coverage.
 
 The xref:config-reference.adoc[configuration reference] describes every property.
 
+[[changed-only]]
+== Mutating only what changed
+
+To run only the mutants of classes whose source file changed against your default branch (or a chosen git ref):
+
+[source,bash]
+----
+mvn test -Dquarkus.mutation-testing.enabled=true \
+  -Dquarkus.mutation-testing.scope=changed \
+  -Dquarkus.mutation-testing.changed.base=origin/main
+----
+
+When `quarkus.mutation-testing.changed.base` is omitted, the extension uses the merge base with the default branch
+(`origin/HEAD`, `origin/main`, `origin/master`, `main`, or `master`).
+
+For pull requests on GitHub Actions, check out with full history (`fetch-depth: 0`) and write surviving mutants to
+the job summary:
+
+[source,yaml]
+----
+on:
+  pull_request:
+
+jobs:
+  mutation-testing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Run mutation tests on changed classes
+        run: |
+          mvn -B test -Dquarkus.mutation-testing.enabled=true \
+            -Dquarkus.mutation-testing.scope=changed \
+            -Dquarkus.mutation-testing.changed.base="origin/${{ github.base_ref }}"
+      - name: Summarize surviving mutants
+        if: always() && hashFiles('target/mutation-testing/mutations.tsv') != ''
+        run: |
+          echo "### Surviving annotation mutants" >> "$GITHUB_STEP_SUMMARY"
+          awk -F '\t' '$1 == "SURVIVED" { print "- `" $2 "#" $3 "` (`" $5 "`): " $7 }' \
+            target/mutation-testing/mutations.tsv >> "$GITHUB_STEP_SUMMARY"
+----
+
 [[limits]]
 == Limiting a run
 
