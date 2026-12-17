@@ -69,9 +69,15 @@ to a normal test run of an application with 900 tests. With the three kinds toge
 application with 360 tests took 13 seconds against 8 for the normal test run (one run), with the same result for
 every mutant as the mutation of the bytecode.
 
+On a real application with a database and 13072 tests, the 36 `@Transactional` mutants took 263 seconds in switch
+mode, against 750 to 930 for one run of the tests, and got the same results as the mutation of the bytecode, which
+took 1183 seconds with the same choice of tests. `spike/hot-jvm-measurements.md` has the details.
+
 The switch mode chooses the tests from coverage, not from names. While the tests run without mutants, the extension
 records which test classes reach each annotated method, and a mutant only runs with those. A mutant that no test
-reaches is reported as `NO_COVERAGE` without running anything.
+reaches is reported as `NO_COVERAGE` without running anything. A test that fails when it runs a second time in the
+same application is not counted, and the mutants that only such a test could decide are run once more in an
+application of their own.
 
 What the switch cannot reproduce is left to the other modes: an overloaded method, a method of a class that carries
 the same kind of annotation itself, a constraint declared in an interface or an abstract class, `@Transactional` with

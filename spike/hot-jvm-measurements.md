@@ -294,8 +294,47 @@ What it does not do:
   the extension.
 - The beans are replaced and the interceptors added in every test run of an application that has the extension,
   also when no mutant is switched on.
-- No application with a database was tried, so the transaction switch was only checked through the transaction
-  status and key, not through data that is or is not written.
+- A test that passes in both subclasses without a mutant and fails in a run between them, because of what an
+  earlier run left behind, would still kill a mutant it should not. See the next section.
+
+### A real application
+
+The switch mode was then run on [ThrillhouseBot](https://github.com/devops-thiago/ThrillhouseBot) at commit
+`8b966288`, a Quarkus 3.40.1.2 application with Hibernate ORM, Flyway and an H2 database in its tests: 399 classes
+and 13072 tests, with 55 `@QuarkusTest` classes. The extension is built against Quarkus 4.0.2 and was added to a copy
+of the application as a test dependency, with no other change. The application has no security or validation
+annotations, so this run is about `@Transactional` only.
+
+It has 38 methods with `@Transactional`. Two are overloaded and were left out, and the coverage tied the other 36 to
+14 test classes. One run each on the desktop machine:
+
+| Run | Mutants | Time | Test executions |
+|---|---|---|---|
+| All the tests, no mutant | | 748 to 933 s in four runs | 13072 |
+| Switched at run time | 36 | 263 s | 794 |
+| Bytecode mutation, `mvn surefire:test` per mutant with the test classes that reach it | 38 | 1183 s, 27.8 s median | 908 |
+
+Both ways gave the same result for each of the 36 mutants: 19 killed, 17 survived. The run that records the coverage
+is the first row and is not part of the 263 s.
+
+Getting to the same result took three corrections, and each of them is something a generated application did not
+show:
+
+- **Annotations that are not inherited.** `@TestProfile` is read from the test class itself, so a subclass ran in
+  another application. The subclass now carries the annotations of the test class.
+- **Nested test classes.** Their tests are reported under the class they were written in, not under the subclass,
+  so the results are now read from what the extension records and not from the output of surefire.
+- **Tests that cannot run twice in one application.** The first complete run reported 26 killed. Seven of those
+  were wrong: one test of `DashboardResourceTest` and three of `WebhookDraftConversionDeliveryTest` pass the first
+  time and fail every time after it, whatever the mutant, because of counters and of deliveries that the application
+  has already seen. The subclass without a mutant ran first and did not notice. There are now two such subclasses per
+  test class, before and after its mutants, a test that fails in either is not counted, and the 7 mutants that only
+  such a test could decide were run once more, each in an application of its own with the mutant on from the start.
+  Those 7 runs took 14 to 21 s each and are in the 263 s.
+
+Of the 17 survivors, 13 are methods that only read. Their `@Transactional` changes nothing that these tests look at.
+The other four (`ReviewSessionPersistence#create` and `#update`, `SessionCostBackfill#backfill` and
+`SeenDeliveries#purgeExpired`) write, and survive in both modes.
 
 ## PIT on the same application
 
@@ -340,8 +379,11 @@ replace the other, because they do not create the same mutants.
 
 ## What this does not show
 
-- The applications are generated and uniform. They have no database, no Dev Services and no test resources. A real
-  application starts more slowly and its restart inside dev mode costs more.
+- The applications are generated and uniform, except for the one real application, which was only run in switch
+  mode and with the bytecode mutation, not in dev mode. The generated ones have no database, no Dev Services and no
+  test resources. A real application starts more slowly and its restart inside dev mode costs more.
+- One real application is one data point. It has no security or validation annotations, so those two switches were
+  only checked on the generated applications and in the tests of the extension.
 - Every figure is a single run on a desktop machine (Ryzen 5 5600GT, 12 threads, JDK 25, Maven 4.0.0-rc-7, Quarkus
   4.0.2) that was busy with other work, with a load average between 6 and 17. Treat the numbers as orders of magnitude.
 - The time per mutant rose during two of the long runs (about 20% between the first and the last fifth of the 500
