@@ -74,7 +74,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         }
     }
 
-    private static Path coverageNextTo(Path reportFile) {
+    static Path coverageNextTo(Path reportFile) {
         return reportFile.resolveSibling("coverage.tsv");
     }
 

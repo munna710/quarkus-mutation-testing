@@ -1,7 +1,11 @@
 package io.quarkiverse.mutationtesting.deployment;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.constant.ClassDesc;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +24,7 @@ import io.quarkiverse.mutationtesting.runtime.Mutant;
 import io.quarkiverse.mutationtesting.runtime.MutationReport;
 import io.quarkiverse.mutationtesting.runtime.MutationRun;
 import io.quarkiverse.mutationtesting.runtime.MutationTestingBuildTimeConfig;
+import io.quarkiverse.mutationtesting.runtime.PitXmlReport;
 import io.quarkiverse.mutationtesting.runtime.RequestTargetProbe;
 import io.quarkiverse.mutationtesting.runtime.Switchability;
 import io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage;
@@ -29,6 +34,7 @@ import io.quarkiverse.mutationtesting.runtime.SwitchableTransactional;
 import io.quarkiverse.mutationtesting.runtime.SwitchableValidator;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.AnnotationsTransformerBuildItem;
+import io.quarkus.deployment.ApplicationArchive;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
 import io.quarkus.deployment.IsTest;
@@ -129,8 +135,15 @@ class MutationTestingProcessor {
                 String.join("\n", MutationReport.lines(MutationReport.of(mutants).entries()))
                         .getBytes(StandardCharsets.UTF_8)));
 
-        String report = outputTarget.getOutputDirectory().resolve("mutation-testing").resolve("mutations.tsv")
-                .toAbsolutePath().toString();
+        Path reportDirectory = outputTarget.getOutputDirectory().resolve("mutation-testing").toAbsolutePath();
+        String report = reportDirectory.resolve("mutations.tsv").toString();
+        try {
+            Files.createDirectories(reportDirectory);
+            Files.write(reportDirectory.resolve(PitXmlReport.SOURCES_FILE),
+                    MutantSources.lines(mutants.keySet(), className -> classFile(archives.getRootArchive(), className)));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not write where the mutants are to " + reportDirectory, e);
+        }
         for (AnnotationInstance quarkusTest : combinedIndex.getIndex().getAnnotations(DotNames.QUARKUS_TEST)) {
             if (quarkusTest.target().kind() != AnnotationTarget.Kind.CLASS) {
                 continue;
@@ -140,6 +153,17 @@ class MutationTestingProcessor {
                     .setInputTransformer((className, original) -> withMutationRun(original, report))
                     .build());
         }
+    }
+
+    private static byte[] classFile(ApplicationArchive archive, String className) {
+        return archive.apply(tree -> {
+            Path file = tree.getPath(className.replace('.', '/') + ".class");
+            try {
+                return file == null ? null : Files.readAllBytes(file);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not read the class file of " + className, e);
+            }
+        });
     }
 
     private static byte[] withMutationRun(byte[] original, String report) {
