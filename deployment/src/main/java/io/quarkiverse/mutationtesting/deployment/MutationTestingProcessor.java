@@ -152,8 +152,7 @@ class MutationTestingProcessor {
                     + failUnder);
         }
         Thresholds thresholds = new Thresholds(failUnder, config.failOnUncovered());
-        Path reportDirectory = outputTarget.getOutputDirectory().resolve(config.report().directory())
-                .toAbsolutePath();
+        Path reportDirectory = reportDirectory(config, outputTarget);
         String report = reportDirectory.resolve("mutations.tsv").toString();
         try {
             Files.createDirectories(reportDirectory);
@@ -176,6 +175,10 @@ class MutationTestingProcessor {
                     .setInputTransformer((className, original) -> withMutationRun(original, report, limit, thresholds))
                     .build());
         }
+    }
+
+    static Path reportDirectory(MutationTestingBuildTimeConfig config, OutputTargetBuildItem outputTarget) {
+        return outputTarget.getOutputDirectory().resolve(config.report().directory()).toAbsolutePath();
     }
 
     private static byte[] classFile(ApplicationArchive archive, String className) {
