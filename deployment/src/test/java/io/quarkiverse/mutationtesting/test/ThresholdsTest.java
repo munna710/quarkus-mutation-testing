@@ -28,7 +28,8 @@ class ThresholdsTest {
 
     @Test
     void aRunThatDecidedNoMutantIsNotBelowAnyShare() {
-        List<Entry> entries = entries(Status.UNDECIDED, Status.NO_COVERAGE, Status.NOT_RUN, Status.NOT_SWITCHED);
+        List<Entry> entries = entries(Status.UNDECIDED, Status.NO_COVERAGE, Status.NOT_RUN, Status.NOT_SWITCHED,
+                Status.SUPPRESSED);
 
         assertThat(new Thresholds(100, false).failure(entries)).isEmpty();
     }

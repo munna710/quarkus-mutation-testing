@@ -216,4 +216,23 @@ class MutationReportTest {
                 "The run reached quarkus.mutation-testing.max-mutants or quarkus.mutation-testing.time-budget"
                         + " before it tried 2 of the mutants that the tests reach.");
     }
+
+    @Test
+    void suppressedMutantsKeepTheirReasonAndAppearInTheSummary() {
+        Map<Mutant, Switchability> mutants = new LinkedHashMap<>();
+        mutants.put(CANCEL, Switchability.SWITCHABLE);
+        mutants.put(REFUND, Switchability.SWITCHABLE);
+        MutationReport report = MutationReport.of(mutants, Map.of(CANCEL, "read-only query"));
+
+        report.add(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderTest"));
+        report.add(new Entry(REFUND, Status.KILLED, ROLLS_BACK));
+
+        assertThat(report.entries()).containsExactly(
+                new Entry(CANCEL, Status.SUPPRESSED, "read-only query"),
+                new Entry(REFUND, Status.KILLED, ROLLS_BACK));
+        assertThat(MutationReport.summary(report.entries(), List.of())).containsExactly(
+                "Mutation testing: 2 mutants, 1 killed, 0 survived, 0 undecided, 0 without coverage, 0 not run,"
+                        + " 0 not switched, 1 suppressed",
+                "Suppressed for OrderService#cancel, which is @Transactional: read-only query.");
+    }
 }

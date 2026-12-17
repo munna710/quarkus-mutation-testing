@@ -32,7 +32,9 @@ class PitXmlReportTest {
                 new Entry(new Mutant(SERVICE, "find", "()V", "jakarta.annotation.security.RolesAllowed",
                         ActiveMutant.ON_METHOD), Status.NO_COVERAGE, ""),
                 new Entry(new Mutant(SERVICE, "list", "()V", "io.quarkus.security.Authenticated",
-                        ActiveMutant.ON_METHOD), Status.NOT_SWITCHED, "OVERLOADED_METHOD"));
+                        ActiveMutant.ON_METHOD), Status.NOT_SWITCHED, "OVERLOADED_METHOD"),
+                new Entry(new Mutant(SERVICE, "ping", "()V", "jakarta.transaction.Transactional",
+                        ActiveMutant.ON_METHOD), Status.SUPPRESSED, "read-only"));
         List<String> sources = List.of(
                 SERVICE + "\tcancel\t()V\tOrderService.java\t21",
                 SERVICE + "\trefund\t(Ljava/lang/String;)V\tOrderService.java\t30",

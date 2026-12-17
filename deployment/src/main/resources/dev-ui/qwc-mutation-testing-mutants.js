@@ -15,7 +15,8 @@ const RESULTS = {
     UNDECIDED: { label: 'Undecided', level: 'warning' },
     NO_COVERAGE: { label: 'No coverage', level: 'warning' },
     NOT_RUN: { label: 'Not run', level: 'contrast' },
-    NOT_SWITCHED: { label: 'Not switched', level: 'contrast' }
+    NOT_SWITCHED: { label: 'Not switched', level: 'contrast' },
+    SUPPRESSED: { label: 'Suppressed', level: 'contrast' }
 };
 
 const PRIMITIVES = {
@@ -247,7 +248,7 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
     }
 
     _renderActions(mutant) {
-        if (mutant.result === 'NOT_SWITCHED') {
+        if (mutant.result === 'NOT_SWITCHED' || mutant.result === 'SUPPRESSED') {
             return html``;
         }
         return html`<vaadin-button theme="small tertiary-inline" ?disabled="${this._running}"

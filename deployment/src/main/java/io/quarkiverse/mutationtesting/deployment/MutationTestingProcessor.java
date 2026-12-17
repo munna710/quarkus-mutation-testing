@@ -136,8 +136,10 @@ class MutationTestingProcessor {
         Path projectDirectory = outputTarget.getOutputDirectory().toAbsolutePath().getParent();
         Map<Mutant, Switchability> mutants = MutantDiscovery.mutants(archives.getRootArchive().getIndex(),
                 MutantSelection.of(config, projectDirectory));
+        Map<Mutant, String> suppressed = MutantSuppressions.find(archives.getRootArchive().getIndex(), mutants.keySet(),
+                config);
         resources.produce(new GeneratedResourceBuildItem(MutationReport.MUTANTS_RESOURCE,
-                String.join("\n", MutationReport.lines(MutationReport.of(mutants).entries()))
+                String.join("\n", MutationReport.lines(MutationReport.of(mutants, suppressed).entries()))
                         .getBytes(StandardCharsets.UTF_8)));
 
         int maxMutants = config.maxMutants().orElse(RunLimit.NONE);

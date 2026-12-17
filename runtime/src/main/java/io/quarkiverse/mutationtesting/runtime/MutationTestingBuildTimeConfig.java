@@ -2,6 +2,7 @@ package io.quarkiverse.mutationtesting.runtime;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -201,6 +202,26 @@ public interface MutationTestingBuildTimeConfig {
          * {@code main}, {@code master}, or {@code HEAD~1}).
          */
         Optional<String> base();
+    }
+
+    /**
+     * Mutants suppressed by configuration, each with a target pattern and a reason.
+     */
+    Map<String, Suppression> suppress();
+
+    interface Suppression {
+
+        /**
+         * Which mutants are suppressed: a class pattern ({@code org.acme.OrderService}, {@code OrderService},
+         * {@code org.acme.*}, {@code org.acme.**}), {@code <class>#<method>},
+         * {@code <class>#<method>:<annotation>}, or an exact mutant name.
+         */
+        String target();
+
+        /**
+         * Why the matching mutants are suppressed.
+         */
+        String reason();
     }
 
     /**

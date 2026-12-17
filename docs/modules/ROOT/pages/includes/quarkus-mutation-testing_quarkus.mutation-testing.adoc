@@ -387,6 +387,48 @@ endif::add-copy-button-to-env-var[]
 |string
 |
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-suppress-suppress-target]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-suppress-suppress-target[`+++quarkus.mutation-testing.suppress."suppress".target+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.suppress."suppress".target+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Which mutants are suppressed: a class pattern (`org.acme.OrderService`, `OrderService`, `org.acme.++*++`, `org.acme.++**++`), `<class>++#++<method>`, `<class>++#++<method>:<annotation>`, or an exact mutant name.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_SUPPRESS__SUPPRESS__TARGET+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_SUPPRESS__SUPPRESS__TARGET+++`
+endif::add-copy-button-to-env-var[]
+--
+|string
+|required icon:exclamation-circle[title=Configuration property is required]
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-suppress-suppress-reason]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-suppress-suppress-reason[`+++quarkus.mutation-testing.suppress."suppress".reason+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.suppress."suppress".reason+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Why the matching mutants are suppressed.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_SUPPRESS__SUPPRESS__REASON+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_SUPPRESS__SUPPRESS__REASON+++`
+endif::add-copy-button-to-env-var[]
+--
+|string
+|required icon:exclamation-circle[title=Configuration property is required]
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]

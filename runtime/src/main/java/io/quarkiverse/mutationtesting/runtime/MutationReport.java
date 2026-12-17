@@ -64,7 +64,12 @@ public final class MutationReport {
         /**
          * The mutant cannot be switched on at run time.
          */
-        NOT_SWITCHED
+        NOT_SWITCHED,
+
+        /**
+         * The mutant was suppressed by annotation or configuration.
+         */
+        SUPPRESSED
     }
 
     /**
@@ -123,11 +128,24 @@ public final class MutationReport {
      * The report before any test ran: every mutant that can be switched is without coverage.
      */
     public static MutationReport of(Map<Mutant, Switchability> mutants) {
+        return of(mutants, Map.of());
+    }
+
+    /**
+     * The report before any test ran: suppressed mutants stay suppressed with their reason, unswitchable
+     * mutants are reported as not switched, and the rest start without coverage.
+     */
+    public static MutationReport of(Map<Mutant, Switchability> mutants, Map<Mutant, String> suppressed) {
         MutationReport report = new MutationReport();
         for (Map.Entry<Mutant, Switchability> mutant : mutants.entrySet()) {
-            report.entries.put(mutant.getKey(), mutant.getValue() == Switchability.SWITCHABLE
-                    ? new Entry(mutant.getKey(), Status.NO_COVERAGE, "")
-                    : new Entry(mutant.getKey(), Status.NOT_SWITCHED, mutant.getValue().name()));
+            String reason = suppressed.get(mutant.getKey());
+            if (reason != null) {
+                report.entries.put(mutant.getKey(), new Entry(mutant.getKey(), Status.SUPPRESSED, reason));
+            } else {
+                report.entries.put(mutant.getKey(), mutant.getValue() == Switchability.SWITCHABLE
+                        ? new Entry(mutant.getKey(), Status.NO_COVERAGE, "")
+                        : new Entry(mutant.getKey(), Status.NOT_SWITCHED, mutant.getValue().name()));
+            }
         }
         return report;
     }
@@ -150,7 +168,7 @@ public final class MutationReport {
      */
     public void add(Entry entry) {
         Entry known = entries.get(entry.mutant());
-        if (known == null || known.status() == Status.NOT_SWITCHED) {
+        if (known == null || known.status() == Status.NOT_SWITCHED || known.status() == Status.SUPPRESSED) {
             return;
         }
         if (weight(entry.status()) > weight(known.status())) {
@@ -232,6 +250,7 @@ public final class MutationReport {
         List<String> withoutCoverage = new ArrayList<>();
         List<String> undecided = new ArrayList<>();
         List<String> notSwitched = new ArrayList<>();
+        List<String> suppressed = new ArrayList<>();
         for (Entry entry : entries) {
             count[entry.status().ordinal()]++;
             Mutant mutant = entry.mutant();
@@ -254,22 +273,27 @@ public final class MutationReport {
                         + " without a mutant.");
                 case NOT_SWITCHED -> notSwitched.add("Not tried for " + place + ", which is " + annotation + ": "
                         + reason(entry.detail()) + ".");
+                case SUPPRESSED -> suppressed.add("Suppressed for " + place + ", which is " + annotation + ": "
+                        + entry.detail() + (entry.detail().endsWith(".") ? "" : "."));
                 default -> {
                 }
             }
         }
         List<String> lines = new ArrayList<>();
+        int suppressedCount = count[Status.SUPPRESSED.ordinal()];
         lines.add("Mutation testing: " + entries.size() + " mutants, "
                 + count[Status.KILLED.ordinal()] + " killed, "
                 + count[Status.SURVIVED.ordinal()] + " survived, "
                 + count[Status.UNDECIDED.ordinal()] + " undecided, "
                 + count[Status.NO_COVERAGE.ordinal()] + " without coverage, "
                 + count[Status.NOT_RUN.ordinal()] + " not run, "
-                + count[Status.NOT_SWITCHED.ordinal()] + " not switched");
+                + count[Status.NOT_SWITCHED.ordinal()] + " not switched"
+                + (suppressedCount > 0 ? ", " + suppressedCount + " suppressed" : ""));
         lines.addAll(survived);
         lines.addAll(withoutCoverage);
         lines.addAll(undecided);
         lines.addAll(notSwitched);
+        lines.addAll(suppressed);
         if (count[Status.NOT_RUN.ordinal()] > 0) {
             lines.add("The run reached quarkus.mutation-testing.max-mutants or quarkus.mutation-testing.time-budget"
                     + " before it tried " + count[Status.NOT_RUN.ordinal()] + " of the mutants that the tests reach.");
