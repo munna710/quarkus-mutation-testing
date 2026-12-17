@@ -85,6 +85,7 @@
                             <systemPropertyVariables>
                                 <quarkus.mutation-testing.enabled>true</quarkus.mutation-testing.enabled>
                                 <quarkus.mutation-testing.max-mutants>1</quarkus.mutation-testing.max-mutants>
+                                <quarkus.mutation-testing.exclude-tests>VerdictsTest</quarkus.mutation-testing.exclude-tests>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

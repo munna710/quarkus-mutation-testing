@@ -59,6 +59,21 @@ public interface MutationTestingBuildTimeConfig {
     Optional<List<String>> excludeClasses();
 
     /**
+     * The test classes that are repeated for the mutants, written as for {@code include-classes}. Every
+     * {@code @QuarkusTest} class is, when this is not set.
+     * <p>
+     * A test class that is left out runs once, as it does without the extension, and what its tests reach
+     * does not count: a method that only such tests reach is reported as without coverage.
+     */
+    Optional<List<String>> includeTests();
+
+    /**
+     * The test classes that are not repeated for the mutants, written as for {@code include-classes}. A
+     * test class that matches both is not repeated.
+     */
+    Optional<List<String>> excludeTests();
+
+    /**
      * The most mutants that a run of the tests tries. There is no limit when this is not set.
      * <p>
      * The first mutants that the tests reach are tried, and the other ones that the tests reach are reported

@@ -158,8 +158,13 @@ class MutationTestingProcessor {
             if (quarkusTest.target().kind() != AnnotationTarget.Kind.CLASS) {
                 continue;
             }
+            String testClass = quarkusTest.target().asClass().name().toString();
+            if (!ClassPatterns.select(config.includeTests().orElse(List.of()), config.excludeTests().orElse(List.of()),
+                    testClass)) {
+                continue;
+            }
             transformers.produce(new BytecodeTransformerBuildItem.Builder()
-                    .setClassToTransform(quarkusTest.target().asClass().name().toString())
+                    .setClassToTransform(testClass)
                     .setInputTransformer((className, original) -> withMutationRun(original, report, limit))
                     .build());
         }
