@@ -37,10 +37,11 @@ import java.util.stream.Stream;
  * the right test class runs.
  * <p>
  * Usage: java AnnotationMutationRunner.java MODULE_DIR [--mode=maven|dev] [--select=all|affected|sibling]
- * [--include=REGEX] [--sample=N] [--port=N] [--csv=FILE] [MAVEN_ARGS...]
+ * [--include=REGEX] [--batch] [--sample=N] [--port=N] [--csv=FILE] [MAVEN_ARGS...]
  * <p>
  * {@code --include} keeps only the mutants whose label matches, for example the classes changed in
- * a pull request.
+ * a pull request. {@code --batch} applies one mutant per class at the same time and runs all the
+ * tests once per batch, instead of restarting the application for every mutant.
  */
 public class AnnotationMutationRunner {
 
@@ -94,6 +95,7 @@ public class AnnotationMutationRunner {
         int sample = 0;
         int port = 18080;
         Pattern include = null;
+        boolean batch = false;
         Path csv = null;
         List<String> mavenArgs = new ArrayList<>();
         for (int i = 1; i < args.length; i++) {
@@ -106,6 +108,9 @@ public class AnnotationMutationRunner {
                 sample = Integer.parseInt(arg.substring(9));
             } else if (arg.startsWith("--port=")) {
                 port = Integer.parseInt(arg.substring(7));
+            } else if (arg.equals("--batch")) {
+                batch = true;
+                select = "all";
             } else if (arg.startsWith("--include=")) {
                 include = Pattern.compile(arg.substring(10));
             } else if (arg.startsWith("--csv=")) {
@@ -151,6 +156,14 @@ public class AnnotationMutationRunner {
 
             List<Outcome> outcomes = new ArrayList<>();
             long totalStart = System.currentTimeMillis();
+            if (batch) {
+                List<List<Target>> batches = batches(targets);
+                System.out.println("Batches: " + batches.size());
+                for (List<Target> group : batches) {
+                    outcomes.addAll(runBatch(executor, group));
+                }
+                targets = List.of();
+            }
             for (Target target : targets) {
                 byte[] original = Files.readAllBytes(target.classFile);
                 Thread restore = new Thread(() -> restore(target.classFile, original));
@@ -171,6 +184,66 @@ public class AnnotationMutationRunner {
             report(outcomes, System.currentTimeMillis() - totalStart, startupMillis + baselineMillis, csv);
             compare(outcomes, System.currentTimeMillis() - startupStart, reference.testsRun, referenceMillis);
         }
+    }
+
+    /**
+     * Groups the mutants so that a batch never has two mutants of the same class. The first mutant
+     * of every class goes to the first batch, the second to the second batch, and so on.
+     */
+    private static List<List<Target>> batches(List<Target> targets) {
+        List<List<Target>> batches = new ArrayList<>();
+        java.util.Map<Path, Integer> seen = new java.util.HashMap<>();
+        for (Target target : targets) {
+            int index = seen.merge(target.classFile, 1, Integer::sum) - 1;
+            while (batches.size() <= index) {
+                batches.add(new ArrayList<>());
+            }
+            batches.get(index).add(target);
+        }
+        return batches;
+    }
+
+    /**
+     * Applies every mutant of the batch at once and runs all the tests one time. A mutant is killed
+     * when a test of the test class named after its class fails ({@code FooResource} to
+     * {@code FooTest}). That attribution is a naming convention and stands in for real coverage data.
+     * A failing test that belongs to no mutant of the batch makes the whole batch an error.
+     */
+    private static List<Outcome> runBatch(TestExecutor executor, List<Target> group) throws Exception {
+        java.util.Map<Target, byte[]> originals = new java.util.LinkedHashMap<>();
+        for (Target target : group) {
+            originals.put(target, Files.readAllBytes(target.classFile));
+        }
+        Thread restore = new Thread(() -> originals.forEach((target, bytes) -> restore(target.classFile, bytes)));
+        Runtime.getRuntime().addShutdownHook(restore);
+        long start = System.currentTimeMillis();
+        Result result;
+        try {
+            for (Target target : group) {
+                Files.write(target.classFile, mutate(target, originals.get(target)));
+            }
+            result = executor.run(group.get(0));
+        } finally {
+            originals.forEach((target, bytes) -> restore(target.classFile, bytes));
+            Runtime.getRuntime().removeShutdownHook(restore);
+        }
+        long millis = (System.currentTimeMillis() - start) / group.size();
+        int tests = result.testsRun / group.size();
+        List<String> unclaimed = new ArrayList<>(result.failing);
+        List<Outcome> outcomes = new ArrayList<>();
+        for (Target target : group) {
+            String owner = target.classFile.getFileName().toString().replace(".class", "").replaceAll("Resource$", "");
+            List<String> failing = result.failing.stream().filter(name -> name.startsWith(owner + "Test#")).toList();
+            unclaimed.removeAll(failing);
+            Status status = result.status == Status.ERROR ? Status.ERROR : failing.isEmpty() ? Status.SURVIVED : Status.KILLED;
+            outcomes.add(new Outcome(target, new Result(status, tests, failing), millis));
+        }
+        if (!unclaimed.isEmpty()) {
+            System.out.println("Failing tests that belong to no mutant of the batch: " + unclaimed);
+            return group.stream().map(target -> new Outcome(target, new Result(Status.ERROR, tests, unclaimed), millis))
+                    .toList();
+        }
+        return outcomes;
     }
 
     private static List<Target> sample(List<Target> targets, int sample) {
