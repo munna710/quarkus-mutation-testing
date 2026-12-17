@@ -8,6 +8,9 @@ import java.lang.classfile.ClassTransform;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleParameterAnnotationsAttribute;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -16,7 +19,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -26,9 +31,12 @@ import java.util.stream.Stream;
  * target annotations, it removes that single annotation from the compiled class, runs the tests
  * of the module against the mutated classes, and restores the original class file afterwards.
  * <p>
- * Two ways of running the tests are available. {@code --mode=maven} starts {@code mvn surefire:test}
+ * Three ways of running the tests are available. {@code --mode=maven} starts {@code mvn surefire:test}
  * for every mutant. {@code --mode=dev} starts {@code mvn quarkus:dev} once and asks the running
- * dev mode JVM to run the tests for every mutant, through the Dev MCP endpoint.
+ * dev mode JVM to run the tests for every mutant, through the Dev MCP endpoint. {@code --mode=switch}
+ * changes no class file: it starts {@code mvn surefire:test} once, so the application starts once, and
+ * switches each mutant on at run time through the mutation testing extension, which the module must
+ * have as a dependency. Only {@code @RolesAllowed} on a method can be switched for now.
  * <p>
  * {@code --select} only applies to dev mode. {@code all} runs every test, {@code affected} uses the
  * dev mode tool that runs the tests affected by the changed classes, and {@code sibling} runs only
@@ -36,7 +44,7 @@ import java.util.stream.Stream;
  * one is a naming convention, not a real selection strategy. It shows what a mutant costs when only
  * the right test class runs.
  * <p>
- * Usage: java AnnotationMutationRunner.java MODULE_DIR [--mode=maven|dev] [--select=all|affected|sibling]
+ * Usage: java AnnotationMutationRunner.java MODULE_DIR [--mode=maven|dev|switch] [--select=all|affected|sibling]
  * [--include=REGEX] [--batch] [--sample=N] [--port=N] [--csv=FILE] [MAVEN_ARGS...]
  * <p>
  * {@code --include} keeps only the mutants whose label matches, for example the classes changed in
@@ -52,6 +60,13 @@ public class AnnotationMutationRunner {
             "Ljakarta/transaction/Transactional;",
             "Ljakarta/validation/Valid;",
             "Ljakarta/validation/constraints/");
+
+    private static final String ROLES_ALLOWED = "Ljakarta/annotation/security/RolesAllowed;";
+
+    private static final String ACTIVE_MUTANT_PROPERTY = "io.quarkiverse.mutationtesting.active-mutant";
+
+    private static final Pattern SUREFIRE_CLASS = Pattern.compile(
+            "Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+), Time elapsed: ([\\d.]+) s.* -- in (\\S+)");
 
     private static final Pattern SUREFIRE_SUMMARY = Pattern
             .compile("Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)\\s*$");
@@ -127,6 +142,10 @@ public class AnnotationMutationRunner {
         }
         List<Target> targets = sample(scanned, sample);
         System.out.println("Mode: " + mode + ", test selection: " + select + ", annotation targets: " + targets.size());
+        if (mode.equals("switch")) {
+            runSwitched(module, classes, targets, mavenArgs, csv);
+            return;
+        }
 
         Result reference = null;
         long referenceMillis = 0;
@@ -184,6 +203,132 @@ public class AnnotationMutationRunner {
             report(outcomes, System.currentTimeMillis() - totalStart, startupMillis + baselineMillis, csv);
             compare(outcomes, System.currentTimeMillis() - startupStart, reference.testsRun, referenceMillis);
         }
+    }
+
+    /**
+     * Runs the mutants that can be switched at run time in one {@code mvn surefire:test}. For every mutant
+     * a subclass of the test class named after the mutated class is written to the test classes. The
+     * subclass inherits the tests, switches the mutant on before them and off after them, so the mutant
+     * is killed when a test of the subclass fails. A subclass whose tests all end in error says nothing
+     * about the mutant and is reported as {@link Status#ERROR}. The generated classes are deleted afterwards.
+     */
+    private static void runSwitched(Path module, Path classes, List<Target> targets, List<String> mavenArgs, Path csv)
+            throws Exception {
+        Path testClasses = module.resolve("target/test-classes");
+        long referenceStart = System.currentTimeMillis();
+        Result reference = new MavenExecutor(module, mavenArgs).run(null);
+        long referenceMillis = System.currentTimeMillis() - referenceStart;
+        if (reference.status != Status.SURVIVED) {
+            System.out.println("The tests do not pass without mutants: " + reference.failing);
+            System.exit(2);
+        }
+
+        Map<String, Target> mutantClasses = new LinkedHashMap<>();
+        List<Path> generated = new ArrayList<>();
+        int skipped = 0;
+        try {
+            for (Target target : targets) {
+                String mutated = classes.relativize(target.classFile).toString().replace(".class", "").replace('/', '.');
+                String testClass = mutated.replaceAll("Resource$", "") + "Test";
+                if (!target.annotation.equals(ROLES_ALLOWED) || target.parameterIndex >= 0
+                        || !Files.exists(testClasses.resolve(testClass.replace('.', '/') + ".class"))) {
+                    skipped++;
+                    continue;
+                }
+                int dot = testClass.lastIndexOf('.');
+                String name = testClass.substring(0, dot + 1)
+                        + String.format("Mutant%04d", mutantClasses.size()) + testClass.substring(dot + 1);
+                String mutant = mutated + "#" + target.methodName + ":jakarta.annotation.security.RolesAllowed";
+                Path file = testClasses.resolve(name.replace('.', '/') + ".class");
+                Files.write(file, mutantTestClass(name, testClass, mutant));
+                generated.add(file);
+                mutantClasses.put(name, target);
+            }
+            System.out.println("Mutants that can be switched: " + mutantClasses.size() + ", left out: " + skipped);
+
+            List<String> command = new ArrayList<>(
+                    List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false", "-Dtest=Mutant*Test"));
+            command.addAll(mavenArgs);
+            Map<String, Result> results = new LinkedHashMap<>();
+            Map<String, Long> times = new LinkedHashMap<>();
+            Map<String, List<String>> failing = new LinkedHashMap<>();
+            long start = System.currentTimeMillis();
+            Process process = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true).start();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    Matcher perClass = SUREFIRE_CLASS.matcher(line);
+                    if (perClass.find()) {
+                        int tests = Integer.parseInt(perClass.group(1));
+                        int failures = Integer.parseInt(perClass.group(2));
+                        int errors = Integer.parseInt(perClass.group(3));
+                        String name = perClass.group(6);
+                        Status status = tests == 0 || errors == tests ? Status.ERROR
+                                : failures + errors > 0 ? Status.KILLED : Status.SURVIVED;
+                        results.put(name, new Result(status, tests, failing.getOrDefault(name, List.of())));
+                        times.put(name, Math.round(Double.parseDouble(perClass.group(5)) * 1000));
+                        continue;
+                    }
+                    int marker = line.indexOf(" <<< ");
+                    int elapsed = line.indexOf(" -- Time elapsed");
+                    if (marker > 0 && elapsed > 0 && line.startsWith("[ERROR] ")) {
+                        String test = line.substring("[ERROR] ".length(), elapsed);
+                        int method = test.lastIndexOf('.');
+                        failing.computeIfAbsent(test.substring(0, method), k -> new ArrayList<>())
+                                .add(test.substring(method + 1));
+                    }
+                }
+            }
+            process.waitFor();
+            long wall = System.currentTimeMillis() - start;
+
+            List<Outcome> outcomes = new ArrayList<>();
+            long inTests = 0;
+            for (Map.Entry<String, Target> entry : mutantClasses.entrySet()) {
+                Result result = results.get(entry.getKey());
+                if (result == null) {
+                    result = new Result(Status.ERROR, 0, List.of());
+                } else {
+                    result = new Result(result.status, result.testsRun, failing.getOrDefault(entry.getKey(), List.of()));
+                }
+                long millis = times.getOrDefault(entry.getKey(), 0L);
+                inTests += millis;
+                outcomes.add(new Outcome(entry.getValue(), result, millis));
+            }
+            report(outcomes, inTests, wall - inTests, csv);
+            compare(outcomes, wall, reference.testsRun, referenceMillis);
+        } finally {
+            for (Path file : generated) {
+                Files.deleteIfExists(file);
+            }
+        }
+    }
+
+    private static byte[] mutantTestClass(String name, String testClass, String mutant) {
+        ClassDesc parent = ClassDesc.of(testClass);
+        ClassDesc system = ClassDesc.of("java.lang.System");
+        ClassDesc string = ConstantDescs.CD_String;
+        return ClassFile.of().build(ClassDesc.of(name), type -> type
+                .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER)
+                .withSuperclass(parent)
+                .with(RuntimeVisibleAnnotationsAttribute.of(Annotation.of(ClassDesc.of("io.quarkus.test.junit.QuarkusTest"))))
+                .withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC,
+                        code -> code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                                .return_())
+                .withMethod("switchMutantOn", ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        method -> method
+                                .with(RuntimeVisibleAnnotationsAttribute
+                                        .of(Annotation.of(ClassDesc.of("org.junit.jupiter.api.BeforeAll"))))
+                                .withCode(code -> code.ldc(ACTIVE_MUTANT_PROPERTY).ldc(mutant)
+                                        .invokestatic(system, "setProperty", MethodTypeDesc.of(string, string, string))
+                                        .pop().return_()))
+                .withMethod("switchMutantOff", ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC,
+                        method -> method
+                                .with(RuntimeVisibleAnnotationsAttribute
+                                        .of(Annotation.of(ClassDesc.of("org.junit.jupiter.api.AfterAll"))))
+                                .withCode(code -> code.ldc(ACTIVE_MUTANT_PROPERTY)
+                                        .invokestatic(system, "clearProperty", MethodTypeDesc.of(string, string))
+                                        .pop().return_())));
     }
 
     /**
