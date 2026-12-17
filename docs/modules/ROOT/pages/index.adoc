@@ -168,6 +168,16 @@ quarkus.mutation-testing.continuous-testing.enabled=true
 quarkus.mutation-testing.continuous-testing.time-budget=30s
 ----
 
+[[dev-mcp]]
+== Dev MCP tools
+
+When Dev MCP is active in dev mode, the extension exposes four tools to coding assistants by default:
+
+* `getMutants` lists the mutants of the application and the results of the last run.
+* `getMutantDetails` returns the method source location, the annotation removed, the last result, and the test classes that reach a mutant along with their source locations.
+* `runMutant` runs the tests with a single mutant so an assistant can check that a new test kills a surviving mutant.
+* `runMutants` runs the tests with all mutants.
+
 == Choosing what is mutated
 
 All three kinds of annotation are mutated in every class of the application. A kind can be switched off, and the

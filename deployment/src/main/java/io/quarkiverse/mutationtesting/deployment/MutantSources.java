@@ -24,6 +24,12 @@ import io.smallrye.classfile.instruction.LineNumber;
  */
 final class MutantSources {
 
+    record MethodSource(String sourceFile, int line) {
+    }
+
+    private record ClassSources(String sourceFile, Map<String, Integer> firstLineOf) {
+    }
+
     private MutantSources() {
     }
 
@@ -42,25 +48,37 @@ final class MutantSources {
         List<String> lines = new ArrayList<>();
         for (Map.Entry<String, Set<String>> methods : methodsOf.entrySet()) {
             String className = methods.getKey();
-            String sourceFile = sourceFileNamedAfter(className);
-            Map<String, Integer> firstLineOf = new HashMap<>();
-            byte[] bytes = classFile.apply(className);
-            if (bytes != null) {
-                ClassModel model = ClassFile.of().parse(bytes);
-                sourceFile = model.findAttribute(Attributes.sourceFile())
-                        .map(attribute -> attribute.sourceFile().stringValue()).orElse(sourceFile);
-                for (MethodModel method : model.methods()) {
-                    String key = method.methodName().stringValue() + '\t' + method.methodType().stringValue();
-                    if (methods.getValue().contains(key)) {
-                        method.code().ifPresent(code -> firstLineOf.put(key, firstLine(code)));
-                    }
-                }
-            }
+            ClassSources sources = readClassSources(className, methods.getValue(), classFile);
             for (String method : methods.getValue()) {
-                lines.add(className + '\t' + method + '\t' + sourceFile + '\t' + firstLineOf.getOrDefault(method, 1));
+                lines.add(className + '\t' + method + '\t' + sources.sourceFile() + '\t'
+                        + sources.firstLineOf().getOrDefault(method, 1));
             }
         }
         return lines;
+    }
+
+    static MethodSource locate(Mutant mutant, Function<String, byte[]> classFile) {
+        String key = mutant.methodName() + '\t' + mutant.methodDescriptor();
+        ClassSources sources = readClassSources(mutant.className(), Set.of(key), classFile);
+        return new MethodSource(sources.sourceFile(), sources.firstLineOf().getOrDefault(key, 1));
+    }
+
+    private static ClassSources readClassSources(String className, Set<String> keys, Function<String, byte[]> classFile) {
+        String sourceFile = sourceFileNamedAfter(className);
+        Map<String, Integer> firstLineOf = new HashMap<>();
+        byte[] bytes = classFile.apply(className);
+        if (bytes != null) {
+            ClassModel model = ClassFile.of().parse(bytes);
+            sourceFile = model.findAttribute(Attributes.sourceFile())
+                    .map(attribute -> attribute.sourceFile().stringValue()).orElse(sourceFile);
+            for (MethodModel method : model.methods()) {
+                String key = method.methodName().stringValue() + '\t' + method.methodType().stringValue();
+                if (keys.contains(key)) {
+                    method.code().ifPresent(code -> firstLineOf.put(key, firstLine(code)));
+                }
+            }
+        }
+        return new ClassSources(sourceFile, firstLineOf);
     }
 
     private static int firstLine(CodeModel code) {
