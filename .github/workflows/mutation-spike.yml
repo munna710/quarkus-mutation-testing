@@ -43,26 +43,8 @@ jobs:
           java-version: 25
           cache: 'maven'
 
-      - name: Build the extension and the sample module
-        run: |
-          mvn -B install -DskipTests -Dno-format
-          mvn -B test -Dno-format -f integration-tests
-
-      - name: Mutants of the sample module
-        run: |
-          java spike/AnnotationMutationRunner.java integration-tests --mode=dev | tee sample.txt
-          grep -q "killed: 3, survived: 0, no coverage: 0, errors: 0" sample.txt
-
-      - name: Mutants of the sample module switched at run time
-        run: |
-          java spike/AnnotationMutationRunner.java integration-tests --mode=switch | tee sample-switch.txt
-          grep -q "killed: 3, survived: 0, no coverage: 0, errors: 0" sample-switch.txt
-
-      - name: Mutants of the sample module switched at run time on Quarkus 3.40
-        run: |
-          mvn -B clean test-compile -Dno-format -Dquarkus.version=3.40.2 -f integration-tests
-          java spike/AnnotationMutationRunner.java integration-tests --mode=switch -Dquarkus.version=3.40.2 | tee sample-switch-3.40.txt
-          grep -q "killed: 3, survived: 0, no coverage: 0, errors: 0" sample-switch-3.40.txt
+      - name: Build the extension
+        run: mvn -B install -DskipTests -Dno-format
 
       - name: Generate an application with ${{ env.DOMAINS }} domains
         run: |

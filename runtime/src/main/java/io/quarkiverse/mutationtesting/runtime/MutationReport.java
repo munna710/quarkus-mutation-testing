@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,6 +24,12 @@ public final class MutationReport {
     public static final String MUTANTS_RESOURCE = "META-INF/quarkus-mutation-testing/mutants.tsv";
 
     private static final int COLUMNS = 7;
+
+    /**
+     * Between the tests of a detail. A comma would not do, because the name of a test has the types of its
+     * parameters.
+     */
+    private static final String SEPARATOR = "; ";
 
     private final Map<Mutant, Entry> entries = new LinkedHashMap<>();
 
@@ -55,7 +62,8 @@ public final class MutationReport {
     }
 
     /**
-     * @param detail the test that killed the mutant, the tests that could not decide it, or why it was not
+     * @param detail the test that killed the mutant, the tests that could not decide it, the test classes
+     *        that reach a mutant that survived, each separated by a semicolon and a space, or why it was not
      *        switched
      */
     public record Entry(Mutant mutant, Status status, String detail) {
@@ -64,20 +72,29 @@ public final class MutationReport {
     /**
      * What one test class found out about a mutant that it reaches.
      *
+     * @param reachedBy the tests of the class that reach the method of the mutant
      * @param failedWithMutant the tests of the class that failed while the mutant was switched on
      * @param failedWithoutMutant the tests of the class that failed in a run without a mutant, before or
      *        after the mutants
      */
-    public static Entry verdict(Mutant mutant, Set<String> failedWithMutant, Set<String> failedWithoutMutant) {
-        if (failedWithMutant.isEmpty()) {
-            return new Entry(mutant, Status.SURVIVED, "");
+    public static Entry verdict(Mutant mutant, Set<String> reachedBy, Set<String> failedWithMutant,
+            Set<String> failedWithoutMutant) {
+        Set<String> killers = new TreeSet<>(failedWithMutant);
+        killers.removeAll(failedWithoutMutant);
+        if (!killers.isEmpty()) {
+            return new Entry(mutant, Status.KILLED, killers.iterator().next());
         }
-        Set<String> onlyWithMutant = new TreeSet<>(failedWithMutant);
-        onlyWithMutant.removeAll(failedWithoutMutant);
-        if (onlyWithMutant.isEmpty()) {
-            return new Entry(mutant, Status.UNDECIDED, String.join(", ", new TreeSet<>(failedWithMutant)));
+        Set<String> cannotDecide = new TreeSet<>(reachedBy);
+        cannotDecide.retainAll(failedWithoutMutant);
+        if (!cannotDecide.isEmpty()) {
+            return new Entry(mutant, Status.UNDECIDED, String.join(SEPARATOR, cannotDecide));
         }
-        return new Entry(mutant, Status.KILLED, onlyWithMutant.iterator().next());
+        Set<String> testClasses = new TreeSet<>();
+        for (String test : reachedBy) {
+            int method = test.indexOf('#');
+            testClasses.add(method < 0 ? test : test.substring(0, method));
+        }
+        return new Entry(mutant, Status.SURVIVED, String.join(SEPARATOR, testClasses));
     }
 
     private MutationReport() {
@@ -113,10 +130,20 @@ public final class MutationReport {
      */
     public void add(Entry entry) {
         Entry known = entries.get(entry.mutant());
-        if (known != null && known.status() != Status.NOT_SWITCHED
-                && weight(entry.status()) > weight(known.status())) {
-            entries.put(entry.mutant(), entry);
+        if (known == null || known.status() == Status.NOT_SWITCHED) {
+            return;
         }
+        if (weight(entry.status()) > weight(known.status())) {
+            entries.put(entry.mutant(), entry);
+        } else if (entry.status() == known.status() && entry.status() != Status.KILLED) {
+            Set<String> details = new LinkedHashSet<>(split(known.detail()));
+            details.addAll(split(entry.detail()));
+            entries.put(entry.mutant(), new Entry(entry.mutant(), entry.status(), String.join(SEPARATOR, details)));
+        }
+    }
+
+    private static List<String> split(String detail) {
+        return detail.isEmpty() ? List.of() : List.of(detail.split(SEPARATOR));
     }
 
     private static int weight(Status status) {
@@ -175,16 +202,39 @@ public final class MutationReport {
 
     /**
      * The lines that tell the result of the run to the person who started it.
+     *
+     * @param nonRepeatableTests the tests that passed before the mutants and failed after them
      */
-    public static List<String> summary(List<Entry> entries) {
+    public static List<String> summary(List<Entry> entries, List<String> nonRepeatableTests) {
         int[] count = new int[Status.values().length];
-        List<String> notKilled = new ArrayList<>();
+        List<String> survived = new ArrayList<>();
+        List<String> withoutCoverage = new ArrayList<>();
+        List<String> undecided = new ArrayList<>();
+        List<String> notSwitched = new ArrayList<>();
         for (Entry entry : entries) {
             count[entry.status().ordinal()]++;
-            if (entry.status() == Status.SURVIVED || entry.status() == Status.UNDECIDED
-                    || entry.status() == Status.NO_COVERAGE) {
-                notKilled.add("  " + entry.status() + " " + entry.mutant().name()
-                        + (entry.detail().isEmpty() ? "" : ": " + entry.detail()));
+            Mutant mutant = entry.mutant();
+            String method = simpleName(mutant.className()) + "#" + mutant.methodName();
+            String annotation = "@" + simpleName(mutant.annotation());
+            boolean onMethod = mutant.parameterIndex() == ActiveMutant.ON_METHOD;
+            String place = onMethod ? method : "parameter " + mutant.parameterIndex() + " of " + method;
+            List<String> tests = new ArrayList<>();
+            for (String test : split(entry.detail())) {
+                tests.add(simpleName(test));
+            }
+            switch (entry.status()) {
+                case SURVIVED -> survived.add("No test notices when " + place + " is no longer " + annotation + "."
+                        + (tests.isEmpty() ? "" : " Reached by: " + String.join(", ", tests)));
+                case NO_COVERAGE -> withoutCoverage.add("No test reaches " + method
+                        + (onMethod ? ", which is " : ", whose parameter " + mutant.parameterIndex() + " is ")
+                        + annotation + ".");
+                case UNDECIDED -> undecided.add("Not decided for " + place + ", which is " + annotation + ": "
+                        + String.join(", ", tests) + (tests.size() == 1 ? " also fails" : " also fail")
+                        + " without a mutant.");
+                case NOT_SWITCHED -> notSwitched.add("Not tried for " + place + ", which is " + annotation + ": "
+                        + reason(entry.detail()) + ".");
+                default -> {
+                }
             }
         }
         List<String> lines = new ArrayList<>();
@@ -194,7 +244,36 @@ public final class MutationReport {
                 + count[Status.UNDECIDED.ordinal()] + " undecided, "
                 + count[Status.NO_COVERAGE.ordinal()] + " without coverage, "
                 + count[Status.NOT_SWITCHED.ordinal()] + " not switched");
-        lines.addAll(notKilled);
+        lines.addAll(survived);
+        lines.addAll(withoutCoverage);
+        lines.addAll(undecided);
+        lines.addAll(notSwitched);
+        if (!nonRepeatableTests.isEmpty()) {
+            List<String> tests = new ArrayList<>();
+            for (String test : nonRepeatableTests) {
+                tests.add(simpleName(test));
+            }
+            lines.add("Tests that do not pass twice in the same application and so cannot decide a mutant: "
+                    + String.join(", ", tests));
+        }
         return lines;
+    }
+
+    /**
+     * The name of a class, or of a test, without the package of the class.
+     */
+    private static String simpleName(String name) {
+        int method = name.indexOf('#');
+        int packageEnd = name.lastIndexOf('.', method < 0 ? name.length() : method);
+        return name.substring(packageEnd + 1);
+    }
+
+    private static String reason(String switchability) {
+        for (Switchability known : Switchability.values()) {
+            if (known.name().equals(switchability)) {
+                return known.reason();
+            }
+        }
+        return switchability;
     }
 }

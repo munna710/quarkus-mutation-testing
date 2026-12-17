@@ -62,3 +62,6 @@ jobs:
 
       - name: Build with Maven (Native)
         run: mvn -B install -Dnative -Dquarkus.native.container-build -Dnative.surefire.skip
+
+      - name: Mutation run of the sample module on Quarkus 3.40
+        run: mvn -B clean verify -Dno-format -Dquarkus.version=3.40.2 -f integration-tests
