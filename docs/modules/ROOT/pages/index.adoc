@@ -152,6 +152,11 @@ testing with `quarkus.mutation-testing.enabled=true`. A mutant that no run tried
 The results are the ones of that run, so they can be older than the code: the page says when the run ended. It reads
 the report again when it is opened and with *Refresh*.
 
+*Run the mutants* runs all the tests of the application with the mutants, as `mvn test` does with
+`quarkus.mutation-testing.enabled=true`, and shows the results when the run is over. The property does not have to be
+set, and continuous testing does not have to be started. The other properties of the extension apply, so a run can be
+kept short with `quarkus.mutation-testing.time-budget` or `quarkus.mutation-testing.max-mutants`.
+
 == Choosing what is mutated
 
 All three kinds of annotation are mutated in every class of the application. A kind can be switched off, and the
