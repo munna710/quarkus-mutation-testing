@@ -12,6 +12,7 @@ import org.jboss.logging.Logger;
 
 import io.quarkiverse.mutationtesting.runtime.MutationTestingBuildTimeConfig;
 import io.quarkiverse.mutationtesting.runtime.RequestTargetProbe;
+import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.AnnotationsTransformerBuildItem;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
@@ -26,6 +27,7 @@ class MutationTestingProcessor {
     private static final Logger LOG = Logger.getLogger(MutationTestingProcessor.class);
 
     private static final String FEATURE = "mutation-testing";
+    private static final String SWITCHABLE_SECURITY_CHECK_STORAGE = "io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage";
 
     @BuildStep
     FeatureBuildItem feature() {
@@ -37,6 +39,14 @@ class MutationTestingProcessor {
             BuildProducer<ContainerResponseFilterBuildItem> responseFilters) {
         if (capabilities.isPresent(Capability.REST)) {
             responseFilters.produce(new ContainerResponseFilterBuildItem.Builder(RequestTargetProbe.class.getName()).build());
+        }
+    }
+
+    @BuildStep(onlyIf = IsTest.class)
+    void makeSecurityChecksSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
+        if (capabilities.isPresent(Capability.SECURITY)) {
+            additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
+                    .addBeanClass(SWITCHABLE_SECURITY_CHECK_STORAGE).build());
         }
     }
 
