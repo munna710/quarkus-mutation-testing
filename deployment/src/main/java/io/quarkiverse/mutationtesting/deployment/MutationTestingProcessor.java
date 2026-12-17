@@ -11,10 +11,15 @@ import org.jboss.jandex.MethodInfo;
 import org.jboss.logging.Logger;
 
 import io.quarkiverse.mutationtesting.runtime.MutationTestingBuildTimeConfig;
+import io.quarkiverse.mutationtesting.runtime.RequestTargetProbe;
 import io.quarkus.arc.deployment.AnnotationsTransformerBuildItem;
+import io.quarkus.deployment.Capabilities;
+import io.quarkus.deployment.Capability;
+import io.quarkus.deployment.IsTest;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
+import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
 
 class MutationTestingProcessor {
 
@@ -25,6 +30,14 @@ class MutationTestingProcessor {
     @BuildStep
     FeatureBuildItem feature() {
         return new FeatureBuildItem(FEATURE);
+    }
+
+    @BuildStep(onlyIf = IsTest.class)
+    void reportRequestTargetsToTestTracing(Capabilities capabilities,
+            BuildProducer<ContainerResponseFilterBuildItem> responseFilters) {
+        if (capabilities.isPresent(Capability.REST)) {
+            responseFilters.produce(new ContainerResponseFilterBuildItem.Builder(RequestTargetProbe.class.getName()).build());
+        }
     }
 
     @BuildStep
