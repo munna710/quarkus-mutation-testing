@@ -133,8 +133,9 @@ class MutationTestingProcessor {
         if (!config.enabled()) {
             return;
         }
+        Path projectDirectory = outputTarget.getOutputDirectory().toAbsolutePath().getParent();
         Map<Mutant, Switchability> mutants = MutantDiscovery.mutants(archives.getRootArchive().getIndex(),
-                MutantSelection.of(config));
+                MutantSelection.of(config, projectDirectory));
         resources.produce(new GeneratedResourceBuildItem(MutationReport.MUTANTS_RESOURCE,
                 String.join("\n", MutationReport.lines(MutationReport.of(mutants).entries()))
                         .getBytes(StandardCharsets.UTF_8)));

@@ -169,6 +169,40 @@ public interface MutationTestingBuildTimeConfig {
         Duration timeBudget();
     }
 
+    enum Scope {
+        /**
+         * Every selected class of the application is mutated.
+         */
+        ALL,
+
+        /**
+         * Only classes whose source file changed since {@code changed.base} are mutated.
+         */
+        CHANGED
+    }
+
+    /**
+     * Whether every selected class is mutated ({@code all}) or only the classes whose source file changed
+     * since {@code changed.base} ({@code changed}).
+     */
+    @WithDefault("all")
+    Scope scope();
+
+    /**
+     * Settings for {@code scope=changed}.
+     */
+    Changed changed();
+
+    interface Changed {
+
+        /**
+         * Git ref to compare against when {@code scope=changed}. When omitted, the extension uses the merge
+         * base with the default branch ({@code origin/HEAD}, {@code origin/main}, {@code origin/master},
+         * {@code main}, {@code master}, or {@code HEAD~1}).
+         */
+        Optional<String> base();
+    }
+
     /**
      * The annotation mutant to apply during augmentation, written as
      * {@code <fully qualified class>#<method>:<fully qualified annotation>}.
