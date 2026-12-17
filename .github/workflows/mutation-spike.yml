@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'spike/**'
+      - '!spike/**.md'
       - '.github/workflows/mutation-spike.yml'
 
 permissions:
@@ -62,6 +63,11 @@ jobs:
           java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --select=sibling | tee dev.txt
           grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), errors: 0" dev.txt
 
+      - name: Mutants of the generated application in batches
+        run: |
+          java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --batch | tee batch.txt
+          grep -q "killed: $((DOMAINS * 3)), survived: $((DOMAINS * 2)), errors: 0" batch.txt
+
       - name: Sample of the same mutants in dev mode with all the tests
         run: java spike/AnnotationMutationRunner.java "$RUNNER_TEMP/scale-app" --mode=dev --sample=25 | tee dev-all.txt
 
@@ -74,9 +80,9 @@ jobs:
           {
             echo "### Annotation mutants, $DOMAINS domains"
             echo '```'
-            for file in sample.txt dev.txt dev-all.txt maven.txt; do
+            for file in sample.txt dev.txt batch.txt dev-all.txt maven.txt; do
               if [ -f "$file" ]; then
-                grep -E "^(Mode|Startup|Mutants|Mutant time|Normal test run|Mutation run|Compared)" "$file"
+                grep -E "^(Mode|Batches|Startup|Mutants|Mutant time|Normal test run|Mutation run|Compared)" "$file"
                 echo
               fi
             done
