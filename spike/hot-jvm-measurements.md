@@ -88,10 +88,15 @@ that the normal build does not download.
   average of the machine was near 17 at the end of the 500 mutant run. A second run of the 200 mutants with one test
   class, with the load average steady between 7 and 8.5, did not show it: the median per tenth of the run went from
   645 ms to 544 ms. The rise is therefore attributed to the load of the machine, not to the JVM.
-- In that second run the dev mode JVM was sampled with `jstat` every 5 seconds. It did no full garbage collection.
-  Classes of previous restarts were unloaded, but the lowest values of used metaspace still rose from 153 MB to 191 MB
-  over the 200 mutants, about 0.2 MB per mutant. Whether that is a leak or unloading that has not happened yet was
-  not determined. It did not affect the time in these runs and could matter in runs with thousands of mutants.
+- In that second run the dev mode JVM was sampled with `jstat` every 5 seconds. It did no full garbage collection,
+  and the lowest values of used metaspace rose from 153 MB to 191 MB over the 200 mutants, which looked like a class
+  loader leak.
+- A third run of the same 200 mutants checked that. Every 12 seconds a full garbage collection was forced with
+  `jcmd GC.class_histogram` and the live instances of `QuarkusClassLoader` were counted. The count stayed at 12 or 13
+  from the 6th to the 200th restart, used metaspace stayed between 132 MB and 136 MB, and the loaded classes went from
+  33261 to 33982. The class loaders of previous restarts are collected, so the growth seen before was unloading that
+  had not happened yet, not a leak. In the same run the mutants per sample dropped from about 18 to about 10 while the
+  load average of the machine went from 6 to 12, and recovered when it came down.
 - "One test class" is a naming convention (`FooResource` to `FooTest`) that happens to be right for the generated
   application. It is not a selection strategy. It only shows what a mutant costs when the right tests are known.
 - `--select=affected` uses the `runAffectedTests` tool of dev mode and ran every test for every mutant. In Quarkus
