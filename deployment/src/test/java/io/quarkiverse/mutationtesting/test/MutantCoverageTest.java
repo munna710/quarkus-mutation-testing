@@ -41,6 +41,7 @@ public class MutantCoverageTest {
     public void stopRecording() throws IOException {
         System.clearProperty(MutantCoverage.FILE_PROPERTY);
         System.clearProperty(MutantCoverage.CURRENT_TEST_PROPERTY);
+        System.clearProperty(MutantCoverage.CURRENT_TEST_NAME_PROPERTY);
         Files.deleteIfExists(coverage);
         Files.deleteIfExists(coverage.getParent());
     }
@@ -76,6 +77,19 @@ public class MutantCoverageTest {
         assertThat(Files.readAllLines(coverage)).containsExactlyInAnyOrder(
                 "org.acme.FirstTest\t" + RESOURCE + "#admin",
                 "org.acme.FirstTest\t" + RESOURCE + "#save");
+    }
+
+    @Test
+    public void theTestIsRecordedNextToItsClassWhenItsNameIsKnown() throws IOException {
+        System.setProperty(MutantCoverage.CURRENT_TEST_PROPERTY, "org.acme.FirstTest");
+        System.setProperty(MutantCoverage.CURRENT_TEST_NAME_PROPERTY, "org.acme.FirstTest#forbidden()");
+        RestAssured.get("/covered/admin").then().statusCode(403);
+        System.setProperty(MutantCoverage.CURRENT_TEST_NAME_PROPERTY, "org.acme.FirstTest#allowed()");
+        RestAssured.get("/covered/admin").then().statusCode(403);
+
+        assertThat(Files.readAllLines(coverage)).containsExactly(
+                "org.acme.FirstTest\t" + RESOURCE + "#admin\torg.acme.FirstTest#forbidden()",
+                "org.acme.FirstTest\t" + RESOURCE + "#admin\torg.acme.FirstTest#allowed()");
     }
 
     @Test

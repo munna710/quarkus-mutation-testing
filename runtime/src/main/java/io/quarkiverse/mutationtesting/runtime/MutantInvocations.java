@@ -6,9 +6,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,12 +17,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Spliterator;
 import java.util.Spliterators;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.extension.AfterClassTemplateInvocationCallback;
+import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeClassTemplateInvocationCallback;
+import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ClassTemplateInvocationContext;
 import org.junit.jupiter.api.extension.ClassTemplateInvocationContextProvider;
 import org.junit.jupiter.api.extension.Extension;
@@ -53,6 +57,12 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
      * {@link CurrentTestListener}.
      */
     public static final String REPORT_PROPERTY = "io.quarkiverse.mutationtesting.report-file";
+
+    /**
+     * The file next to the report that names the tests that passed before the mutants and failed after
+     * them, one in every line.
+     */
+    public static final String NON_REPEATABLE_TESTS_FILE = "non-repeatable-tests.txt";
 
     /**
      * Ends a run of the tests, so that the next one in the same JVM, as in continuous testing, starts its
@@ -87,8 +97,10 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         private final Path reportFile;
         private final Path coverageFile;
         private final List<Entry> mutants;
-        private final Set<String> failedWithoutMutant = ConcurrentHashMap.newKeySet();
+        private final Set<String> failedBeforeTheMutants = ConcurrentHashMap.newKeySet();
+        private final Set<String> failedAfterTheMutants = ConcurrentHashMap.newKeySet();
         private final Map<Mutant, Set<String>> failedWithMutant = new LinkedHashMap<>();
+        private final Map<String, Set<String>> testsReaching = new HashMap<>();
         private Deque<Mutant> reached;
         private boolean started;
         private boolean finished;
@@ -141,21 +153,18 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         }
 
         private void chooseTheMutantsThatTheTestsReached() {
-            Set<String> methods = new HashSet<>();
             String nested = testClass.getName() + "$";
             for (String line : readLines(coverageFile)) {
-                int tab = line.indexOf('\t');
-                if (tab < 0) {
+                String[] columns = line.split("\t", 3);
+                if (columns.length < 2 || !columns[0].equals(testClass.getName()) && !columns[0].startsWith(nested)) {
                     continue;
                 }
-                String test = line.substring(0, tab);
-                if (test.equals(testClass.getName()) || test.startsWith(nested)) {
-                    methods.add(line.substring(tab + 1));
-                }
+                testsReaching.computeIfAbsent(columns[1], method -> new TreeSet<>())
+                        .add(columns.length < 3 ? columns[0] : columns[2]);
             }
             reached = new ArrayDeque<>();
             for (Entry entry : mutants) {
-                if (entry.status() != Status.NOT_SWITCHED && methods.contains(entry.mutant().method())) {
+                if (entry.status() != Status.NOT_SWITCHED && testsReaching.containsKey(entry.mutant().method())) {
                     reached.add(entry.mutant());
                 }
             }
@@ -165,16 +174,30 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         }
 
         private void report() {
+            Set<String> failedWithoutMutant = new TreeSet<>(failedBeforeTheMutants);
+            failedWithoutMutant.addAll(failedAfterTheMutants);
+            Set<String> nonRepeatable = new TreeSet<>(failedAfterTheMutants);
+            nonRepeatable.removeAll(failedBeforeTheMutants);
+            Path nonRepeatableFile = reportFile.resolveSibling(NON_REPEATABLE_TESTS_FILE);
             synchronized (MutantInvocations.class) {
                 boolean firstClassOfTheRun = !reportFile.toString().equals(System.getProperty(REPORT_PROPERTY));
                 MutationReport report = firstClassOfTheRun || !Files.exists(reportFile)
                         ? MutationReport.of(mutants)
                         : MutationReport.of(read(reportFile));
                 for (Map.Entry<Mutant, Set<String>> failed : failedWithMutant.entrySet()) {
-                    report.add(MutationReport.verdict(failed.getKey(), failed.getValue(), failedWithoutMutant));
+                    Mutant mutant = failed.getKey();
+                    report.add(MutationReport.verdict(mutant, testsReaching.getOrDefault(mutant.method(), Set.of()),
+                            failed.getValue(), failedWithoutMutant));
                 }
                 try {
                     MutationReport.write(reportFile, report.entries());
+                    if (firstClassOfTheRun) {
+                        Files.deleteIfExists(nonRepeatableFile);
+                    }
+                    if (!nonRepeatable.isEmpty()) {
+                        Files.write(nonRepeatableFile, nonRepeatable, StandardCharsets.UTF_8,
+                                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                    }
                 } catch (IOException e) {
                     throw new UncheckedIOException("Could not write the mutation report to " + reportFile, e);
                 }
@@ -183,8 +206,8 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         }
 
         private final class Repetition implements BeforeClassTemplateInvocationCallback,
-                AfterClassTemplateInvocationCallback, TestExecutionExceptionHandler,
-                LifecycleMethodExecutionExceptionHandler {
+                AfterClassTemplateInvocationCallback, BeforeEachCallback, AfterEachCallback,
+                TestExecutionExceptionHandler, LifecycleMethodExecutionExceptionHandler {
 
             private final Mutant mutant;
             private final boolean last;
@@ -211,6 +234,16 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                 } else if (mutant == null) {
                     chooseTheMutantsThatTheTestsReached();
                 }
+            }
+
+            @Override
+            public void beforeEach(ExtensionContext context) {
+                System.setProperty(MutantCoverage.CURRENT_TEST_NAME_PROPERTY, TestName.of(context.getUniqueId()));
+            }
+
+            @Override
+            public void afterEach(ExtensionContext context) {
+                System.clearProperty(MutantCoverage.CURRENT_TEST_NAME_PROPERTY);
             }
 
             @Override
@@ -255,10 +288,12 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                     failedWithMutant.get(mutant).add(test);
                     return;
                 }
-                failedWithoutMutant.add(test);
-                if (!last) {
-                    throw throwable;
+                if (last) {
+                    failedAfterTheMutants.add(test);
+                    return;
                 }
+                failedBeforeTheMutants.add(test);
+                throw throwable;
             }
         }
 

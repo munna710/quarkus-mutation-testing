@@ -18,7 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Nothing is recorded unless a file is named, by the system property or by the environment variable, and
  * a test is running. The running test class is kept in a system property, because the code that runs
  * the tests does not share a class loader with the application. Every line of the file is a test class
- * and {@code <class>#<method>}, separated by a tab.
+ * and {@code <class>#<method>}, separated by a tab, and then the name of the test when it is known.
  */
 public final class MutantCoverage {
 
@@ -27,6 +27,11 @@ public final class MutantCoverage {
     public static final String FILE_ENVIRONMENT_VARIABLE = "QUARKUS_MUTATION_TESTING_COVERAGE_FILE";
 
     public static final String CURRENT_TEST_PROPERTY = "io.quarkiverse.mutationtesting.current-test";
+
+    /**
+     * The name of the running test, when the tests are repeated for the mutants.
+     */
+    public static final String CURRENT_TEST_NAME_PROPERTY = "io.quarkiverse.mutationtesting.current-test-name";
 
     private static final Set<String> RECORDED = ConcurrentHashMap.newKeySet();
 
@@ -46,7 +51,8 @@ public final class MutantCoverage {
         if (!Files.exists(path)) {
             RECORDED.clear();
         }
-        String line = test + "\t" + className + "#" + methodName;
+        String name = System.getProperty(CURRENT_TEST_NAME_PROPERTY);
+        String line = test + "\t" + className + "#" + methodName + (name == null ? "" : "\t" + name);
         if (RECORDED.add(file + "\t" + line)) {
             append(path, line);
         }

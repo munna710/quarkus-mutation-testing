@@ -55,7 +55,7 @@ test written for it) and no run ended in error. In total about 1100 mutants were
 
 ## The same run on GitHub Actions
 
-The `Mutation spike` workflow runs the sample module and generated applications with 40, 100 and 200 domains on
+The `Mutation spike` workflow runs generated applications with 40, 100 and 200 domains on
 `ubuntu-latest` runners, and fails when the result is not the expected one. Median time per mutant in the run of
 2026-12-17:
 

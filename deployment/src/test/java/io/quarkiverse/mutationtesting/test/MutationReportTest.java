@@ -30,33 +30,58 @@ class MutationReportTest {
     private static final Mutant FIND = new Mutant("com.acme.OrderService", "find", "()V",
             "jakarta.annotation.security.RolesAllowed", ActiveMutant.ON_METHOD);
 
+    private static final String ROLLS_BACK = "com.acme.OrderTest#cancelRollsBack()";
+
+    private static final String COUNTS = "com.acme.OrderTest#countsDeliveries(int, java.lang.String)";
+
+    private static final String LISTS = "com.acme.OrderFlowTest$Lists#listsOrders()";
+
     @Test
     void aTestThatOnlyFailsWithTheMutantKillsIt() {
-        Entry verdict = MutationReport.verdict(CANCEL, Set.of("cancelRollsBack()"), Set.of());
+        Entry verdict = MutationReport.verdict(CANCEL, Set.of(ROLLS_BACK, LISTS), Set.of(ROLLS_BACK), Set.of());
 
-        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.KILLED, "cancelRollsBack()"));
+        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.KILLED, ROLLS_BACK));
     }
 
     @Test
-    void aMutantSurvivesWhenNoTestFailsWithIt() {
-        Entry verdict = MutationReport.verdict(CANCEL, Set.of(), Set.of("unrelatedAndBroken()"));
+    void aMutantSurvivesWhenNoTestFailsWithItAndIsReportedWithTheTestClassesThatReachIt() {
+        Entry verdict = MutationReport.verdict(CANCEL, Set.of(ROLLS_BACK, COUNTS, LISTS), Set.of(), Set.of());
 
-        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.SURVIVED, ""));
+        assertThat(verdict)
+                .isEqualTo(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderFlowTest$Lists; com.acme.OrderTest"));
     }
 
     @Test
     void aTestThatAlsoFailsWithoutAMutantDoesNotKill() {
-        Entry verdict = MutationReport.verdict(CANCEL, Set.of("countsDeliveries()"), Set.of("countsDeliveries()"));
+        Entry verdict = MutationReport.verdict(CANCEL, Set.of(COUNTS, LISTS), Set.of(COUNTS), Set.of(COUNTS));
 
-        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.UNDECIDED, "countsDeliveries()"));
+        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.UNDECIDED, COUNTS));
+    }
+
+    @Test
+    void aTestThatFailsWithoutAMutantDoesNotLeaveUndecidedTheMutantsItDoesNotReach() {
+        Entry verdict = MutationReport.verdict(CANCEL, Set.of(LISTS), Set.of(COUNTS), Set.of(COUNTS));
+
+        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderFlowTest$Lists"));
     }
 
     @Test
     void oneReliableTestIsEnoughToKillNextToAnUnreliableOne() {
-        Entry verdict = MutationReport.verdict(CANCEL, Set.of("countsDeliveries()", "cancelRollsBack()"),
-                Set.of("countsDeliveries()"));
+        Entry verdict = MutationReport.verdict(CANCEL, Set.of(COUNTS, ROLLS_BACK), Set.of(COUNTS, ROLLS_BACK),
+                Set.of(COUNTS));
 
-        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.KILLED, "cancelRollsBack()"));
+        assertThat(verdict).isEqualTo(new Entry(CANCEL, Status.KILLED, ROLLS_BACK));
+    }
+
+    @Test
+    void aSurvivorIsReportedWithTheTestClassesOfEveryClassThatRanIt() {
+        MutationReport report = MutationReport.of(Map.of(CANCEL, Switchability.SWITCHABLE));
+
+        report.add(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderTest"));
+        report.add(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderFlowTest"));
+
+        assertThat(report.entries())
+                .containsExactly(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderTest; com.acme.OrderFlowTest"));
     }
 
     @Test
@@ -129,14 +154,32 @@ class MutationReportTest {
     }
 
     @Test
-    void theSummaryCountsEveryStatusAndNamesTheMutantsThatWereNotKilled() {
+    void theSummarySaysInTermsOfTheApplicationWhatEveryMutantThatWasNotKilledMeans() {
         List<Entry> entries = List.of(
-                new Entry(CANCEL, Status.KILLED, "OrderResourceTest#cancel()"),
-                new Entry(REFUND, Status.SURVIVED, ""),
+                new Entry(CANCEL, Status.KILLED, ROLLS_BACK),
+                new Entry(REFUND, Status.SURVIVED, "com.acme.OrderTest; com.acme.OrderFlowTest$Lists"),
+                new Entry(FIND, Status.NO_COVERAGE, ""),
+                new Entry(REFUND, Status.UNDECIDED, COUNTS),
                 new Entry(FIND, Status.NOT_SWITCHED, "OVERLOADED_METHOD"));
 
-        assertThat(MutationReport.summary(entries)).containsExactly(
-                "Mutation testing: 3 mutants, 1 killed, 1 survived, 0 undecided, 0 without coverage, 1 not switched",
-                "  SURVIVED com.acme.OrderService#refund:jakarta.validation.constraints.NotBlank@0");
+        assertThat(MutationReport.summary(entries, List.of(COUNTS))).containsExactly(
+                "Mutation testing: 5 mutants, 1 killed, 1 survived, 1 undecided, 1 without coverage, 1 not switched",
+                "No test notices when parameter 0 of OrderService#refund is no longer @NotBlank."
+                        + " Reached by: OrderTest, OrderFlowTest$Lists",
+                "No test reaches OrderService#find, which is @RolesAllowed.",
+                "Not decided for parameter 0 of OrderService#refund, which is @NotBlank:"
+                        + " OrderTest#countsDeliveries(int, java.lang.String) also fails without a mutant.",
+                "Not tried for OrderService#find, which is @RolesAllowed:"
+                        + " the class has more than one method with this name.",
+                "Tests that do not pass twice in the same application and so cannot decide a mutant:"
+                        + " OrderTest#countsDeliveries(int, java.lang.String)");
+    }
+
+    @Test
+    void aRunThatKillsEveryMutantIsSummedUpInOneLine() {
+        List<Entry> entries = List.of(new Entry(CANCEL, Status.KILLED, ROLLS_BACK));
+
+        assertThat(MutationReport.summary(entries, List.of())).containsExactly(
+                "Mutation testing: 1 mutants, 1 killed, 0 survived, 0 undecided, 0 without coverage, 0 not switched");
     }
 }

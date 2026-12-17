@@ -3,6 +3,7 @@ package io.quarkiverse.mutationtesting.runtime;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -71,7 +72,9 @@ public class CurrentTestListener implements TestExecutionListener {
             return;
         }
         try {
-            for (String line : MutationReport.summary(MutationReport.read(Path.of(report)))) {
+            Path nonRepeatableTests = Path.of(report).resolveSibling(MutantInvocations.NON_REPEATABLE_TESTS_FILE);
+            for (String line : MutationReport.summary(MutationReport.read(Path.of(report)),
+                    Files.exists(nonRepeatableTests) ? Files.readAllLines(nonRepeatableTests) : List.of())) {
                 System.out.println(line);
             }
             System.out.println("Mutation report: " + report);
