@@ -58,8 +58,17 @@ annotation). No test calls it without a token or with another role.
 Starting Maven for every mutant costs about as much as a normal run of the tests, 8 to 17 seconds per mutant on the
 applications measured. Inside one dev mode JVM a mutant costs 5% to 10% of a normal run, which is 0.5 to 1.5 seconds
 when only the test class of the mutated resource runs. Applying one mutant per class at the same time brought 500
-mutants down to 18 seconds on a generated application. The applications were generated for the measurement, see
-[spike/hot-jvm-measurements.md](spike/hot-jvm-measurements.md) for the method, the numbers and what they do not show.
+mutants down to 18 seconds on a generated application.
+
+Dev mode augments and starts the test application again for every test run, also when no class changed, so that cost
+is not tied to the mutant. `--mode=switch` starts the application once with `mvn surefire:test` and switches each
+mutant on at run time through the extension of this repository. It only handles `@RolesAllowed` on a method for now.
+A mutant then costs about 50 milliseconds, and 200 mutants added 10% to 35% to a normal test run of an application
+with 900 tests.
+
+The applications were generated for the measurement, see
+[spike/hot-jvm-measurements.md](spike/hot-jvm-measurements.md) for the method, the numbers, the comparison with PIT
+and what they do not show.
 
 ## Limitations
 
