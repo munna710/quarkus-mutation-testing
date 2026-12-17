@@ -1,5 +1,7 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.util.Set;
+
 /**
  * The annotation mutant that is switched on in the running application, if any.
  * <p>
@@ -14,8 +16,15 @@ public final class ActiveMutant {
     private ActiveMutant() {
     }
 
-    public static boolean is(String className, String methodName, String annotationName) {
+    /**
+     * Whether the active mutant removes one of the given annotations from the given method.
+     */
+    public static boolean isAnyOf(String className, String methodName, Set<String> annotationNames) {
         String active = System.getProperty(PROPERTY);
-        return active != null && active.equals(className + "#" + methodName + ":" + annotationName);
+        if (active == null) {
+            return false;
+        }
+        String method = className + "#" + methodName + ":";
+        return active.startsWith(method) && annotationNames.contains(active.substring(method.length()));
     }
 }

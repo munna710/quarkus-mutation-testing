@@ -1,6 +1,7 @@
 package io.quarkiverse.mutationtesting.runtime;
 
 import java.lang.reflect.Method;
+import java.util.Set;
 
 import io.quarkus.security.identity.SecurityIdentity;
 import io.quarkus.security.spi.runtime.MethodDescription;
@@ -9,12 +10,17 @@ import io.smallrye.mutiny.Uni;
 
 /**
  * The security check of one method, skipped while the mutant that removes the security annotation of
- * that method is active. The check that applies to methods without a security annotation, when the
+ * that method is active. It is meant for a method whose class has no security annotation of its own. The check that applies to
+ * methods without a security annotation, when the
  * application configures one, is applied instead.
  */
 final class SwitchableSecurityCheck implements SecurityCheck {
 
-    static final String ROLES_ALLOWED = "jakarta.annotation.security.RolesAllowed";
+    static final Set<String> SECURITY_ANNOTATIONS = Set.of(
+            "jakarta.annotation.security.RolesAllowed",
+            "jakarta.annotation.security.DenyAll",
+            "io.quarkus.security.Authenticated",
+            "io.quarkus.security.PermissionsAllowed");
 
     private final SecurityCheck original;
     private final SecurityCheck checkWithoutAnnotation;
@@ -67,6 +73,6 @@ final class SwitchableSecurityCheck implements SecurityCheck {
     }
 
     private SecurityCheck current() {
-        return ActiveMutant.is(className, methodName, ROLES_ALLOWED) ? checkWithoutAnnotation : original;
+        return ActiveMutant.isAnyOf(className, methodName, SECURITY_ANNOTATIONS) ? checkWithoutAnnotation : original;
     }
 }

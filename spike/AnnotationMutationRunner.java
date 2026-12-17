@@ -57,11 +57,24 @@ public class AnnotationMutationRunner {
             "Ljakarta/annotation/security/RolesAllowed;",
             "Ljakarta/annotation/security/DenyAll;",
             "Lio/quarkus/security/Authenticated;",
+            "Lio/quarkus/security/PermissionsAllowed;",
             "Ljakarta/transaction/Transactional;",
             "Ljakarta/validation/Valid;",
             "Ljakarta/validation/constraints/");
 
-    private static final String ROLES_ALLOWED = "Ljakarta/annotation/security/RolesAllowed;";
+    private static final List<String> SWITCHABLE_SECURITY_ANNOTATIONS = List.of(
+            "Ljakarta/annotation/security/RolesAllowed;",
+            "Ljakarta/annotation/security/DenyAll;",
+            "Lio/quarkus/security/Authenticated;",
+            "Lio/quarkus/security/PermissionsAllowed;");
+
+    private static final List<String> CLASS_LEVEL_SECURITY_ANNOTATIONS = List.of(
+            "Ljakarta/annotation/security/RolesAllowed;",
+            "Ljakarta/annotation/security/DenyAll;",
+            "Ljakarta/annotation/security/PermitAll;",
+            "Lio/quarkus/security/Authenticated;",
+            "Lio/quarkus/security/PermissionsAllowed;",
+            "Lio/quarkus/security/PermissionsAllowed$List;");
 
     private static final String ACTIVE_MUTANT_PROPERTY = "io.quarkiverse.mutationtesting.active-mutant";
 
@@ -230,7 +243,7 @@ public class AnnotationMutationRunner {
             for (Target target : targets) {
                 String mutated = classes.relativize(target.classFile).toString().replace(".class", "").replace('/', '.');
                 String testClass = mutated.replaceAll("Resource$", "") + "Test";
-                if (!target.annotation.equals(ROLES_ALLOWED) || target.parameterIndex >= 0
+                if (!canBeSwitched(target)
                         || !Files.exists(testClasses.resolve(testClass.replace('.', '/') + ".class"))) {
                     skipped++;
                     continue;
@@ -238,7 +251,8 @@ public class AnnotationMutationRunner {
                 int dot = testClass.lastIndexOf('.');
                 String name = testClass.substring(0, dot + 1)
                         + String.format("Mutant%04d", mutantClasses.size()) + testClass.substring(dot + 1);
-                String mutant = mutated + "#" + target.methodName + ":jakarta.annotation.security.RolesAllowed";
+                String mutant = mutated + "#" + target.methodName + ":"
+                        + target.annotation.substring(1, target.annotation.length() - 1).replace('/', '.');
                 Path file = testClasses.resolve(name.replace('.', '/') + ".class");
                 Files.write(file, mutantTestClass(name, testClass, mutant));
                 generated.add(file);
@@ -302,6 +316,26 @@ public class AnnotationMutationRunner {
                 Files.deleteIfExists(file);
             }
         }
+    }
+
+    /**
+     * Whether the extension can switch the mutant at run time with the same result as removing the
+     * annotation from the class file. The extension identifies a method by its name and applies the
+     * check of a method without a security annotation, so an overloaded method and a method of a class
+     * that has a security annotation of its own are left to the other modes.
+     */
+    private static boolean canBeSwitched(Target target) throws IOException {
+        if (target.parameterIndex >= 0 || !SWITCHABLE_SECURITY_ANNOTATIONS.contains(target.annotation)) {
+            return false;
+        }
+        ClassModel model = ClassFile.of().parse(target.classFile);
+        long sameName = model.methods().stream()
+                .filter(method -> method.methodName().stringValue().equals(target.methodName)).count();
+        boolean securedClass = model.findAttribute(java.lang.classfile.Attributes.runtimeVisibleAnnotations())
+                .map(attribute -> attribute.annotations().stream()
+                        .anyMatch(a -> CLASS_LEVEL_SECURITY_ANNOTATIONS.contains(a.className().stringValue())))
+                .orElse(false);
+        return sameName == 1 && !securedClass;
     }
 
     private static byte[] mutantTestClass(String name, String testClass, String mutant) {
