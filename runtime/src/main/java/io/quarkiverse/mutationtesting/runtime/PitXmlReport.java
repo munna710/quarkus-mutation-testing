@@ -34,7 +34,8 @@ public final class PitXmlReport {
 
     /**
      * @param sources the lines of {@link #SOURCES_FILE}
-     * @param coverage the lines of the coverage file of the run
+     * @param coverage the lines of the coverage file of the run. A line without the name of a test comes
+     *        from a test class that was not repeated for the mutants, so its tests ran with none
      */
     public static List<String> lines(List<Entry> entries, List<String> sources, List<String> coverage) {
         Map<String, String[]> sourceOf = new HashMap<>();
@@ -47,9 +48,8 @@ public final class PitXmlReport {
         Map<String, Set<String>> testsReaching = new HashMap<>();
         for (String line : coverage) {
             String[] columns = line.split("\t", 3);
-            if (columns.length >= 2) {
-                testsReaching.computeIfAbsent(columns[1], method -> new HashSet<>())
-                        .add(columns.length < 3 ? columns[0] : columns[2]);
+            if (columns.length == 3) {
+                testsReaching.computeIfAbsent(columns[1], method -> new HashSet<>()).add(columns[2]);
             }
         }
         Map<String, Integer> mutantsOfMethod = new HashMap<>();

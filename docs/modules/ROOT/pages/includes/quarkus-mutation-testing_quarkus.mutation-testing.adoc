@@ -146,6 +146,50 @@ endif::add-copy-button-to-env-var[]
 |list of string
 |
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-include-tests]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-include-tests[`+++quarkus.mutation-testing.include-tests+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.include-tests+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The test classes that are repeated for the mutants, written as for `include-classes`. Every `@QuarkusTest` class is, when this is not set.
+
+A test class that is left out runs once, as it does without the extension, and what its tests reach does not count: a method that only such tests reach is reported as without coverage.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_INCLUDE_TESTS+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_INCLUDE_TESTS+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-exclude-tests]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-exclude-tests[`+++quarkus.mutation-testing.exclude-tests+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.exclude-tests+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The test classes that are not repeated for the mutants, written as for `include-classes`. A test class that matches both is not repeated.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_EXCLUDE_TESTS+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_EXCLUDE_TESTS+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-max-mutants]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-max-mutants[`+++quarkus.mutation-testing.max-mutants+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.max-mutants+++[]

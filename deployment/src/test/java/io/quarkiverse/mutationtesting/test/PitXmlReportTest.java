@@ -84,6 +84,18 @@ class PitXmlReportTest {
     }
 
     @Test
+    void theTestsOfAClassThatIsNotRepeatedDoNotCountAsRunForAMutant() {
+        List<Entry> entries = List.of(new Entry(new Mutant(SERVICE, "cancel", "()V",
+                "jakarta.transaction.Transactional", ActiveMutant.ON_METHOD), Status.KILLED, ROLLS_BACK));
+        List<String> coverage = List.of(
+                "com.acme.OrderTest\t" + SERVICE + "#cancel\t" + ROLLS_BACK,
+                "com.acme.SlowOrderTest\t" + SERVICE + "#cancel");
+
+        assertThat(PitXmlReport.lines(entries, List.of(), coverage).get(2))
+                .startsWith("<mutation detected='true' status='KILLED' numberOfTestsRun='1'>");
+    }
+
+    @Test
     void whatIsNotPlainTextInXmlIsEscaped() {
         List<Entry> entries = List.of(new Entry(new Mutant("com.acme.Order", "<init>", "(Ljava/lang/String;)V",
                 "jakarta.validation.constraints.NotBlank", 0), Status.KILLED, "com.acme.OrderTest#rejects('a' & <b>)"));

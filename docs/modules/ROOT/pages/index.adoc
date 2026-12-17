@@ -152,8 +152,19 @@ quarkus.mutation-testing.include-classes=org.acme.orders.**
 quarkus.mutation-testing.exclude-classes=LegacyOrderResource
 ----
 
-A mutant that is not chosen does not appear in the report. The xref:config-reference.adoc[configuration reference]
-describes every property.
+A mutant that is not chosen does not appear in the report.
+
+The test classes that are repeated for the mutants are chosen in the same way:
+
+[source,properties]
+----
+quarkus.mutation-testing.exclude-tests=OrderImportTest
+----
+
+A test class that is left out runs once, as it does without the extension. A method that only such tests reach is
+reported as without coverage.
+
+The xref:config-reference.adoc[configuration reference] describes every property.
 
 [[limits]]
 == Limiting a run
