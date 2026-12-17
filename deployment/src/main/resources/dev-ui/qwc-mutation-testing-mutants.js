@@ -1,5 +1,6 @@
 import { QwcHotReloadElement, html, css } from 'qwc-hot-reload-element';
 import { JsonRpc } from 'jsonrpc';
+import { notifier } from 'notifier';
 import { columnBodyRenderer } from '@vaadin/grid/lit.js';
 import '@vaadin/grid';
 import '@vaadin/grid/vaadin-grid-sort-column.js';
@@ -79,6 +80,10 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
             justify-content: space-between;
             padding: 0 10px;
         }
+        .actions {
+            display: flex;
+            gap: 10px;
+        }
         .mutants {
             flex: 1;
         }
@@ -100,12 +105,14 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
     `;
 
     static properties = {
-        _lastRun: { state: true }
+        _lastRun: { state: true },
+        _running: { state: true }
     };
 
     constructor() {
         super();
         this._lastRun = null;
+        this._running = false;
     }
 
     connectedCallback() {
@@ -126,11 +133,18 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
         return html`
             <div class="top-bar">
                 <span>${this._renderLastRun()}</span>
-                <vaadin-button theme="small" @click="${() => this.hotReload()}">
-                    <vaadin-icon icon="font-awesome-solid:rotate" slot="prefix"></vaadin-icon>
-                    Refresh
-                </vaadin-button>
+                <div class="actions">
+                    <vaadin-button theme="small primary" ?disabled="${this._running}" @click="${() => this._run()}">
+                        <vaadin-icon icon="font-awesome-solid:play" slot="prefix"></vaadin-icon>
+                        Run the mutants
+                    </vaadin-button>
+                    <vaadin-button theme="small" @click="${() => this.hotReload()}">
+                        <vaadin-icon icon="font-awesome-solid:rotate" slot="prefix"></vaadin-icon>
+                        Refresh
+                    </vaadin-button>
+                </div>
             </div>
+            ${this._running ? html`<vaadin-progress-bar indeterminate></vaadin-progress-bar>` : ''}
             <vaadin-grid .items="${this._lastRun.mutants}" class="mutants" theme="no-border row-stripes wrap-cell-content">
                 <vaadin-grid-sort-column header="Result" path="result" width="10em" flex-grow="0"
                     ${columnBodyRenderer(this._renderResult, [])}>
@@ -150,9 +164,35 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
             </vaadin-grid>`;
     }
 
+    /**
+     * The answer comes when all the tests are over. A run that could not start writes no report, so the time
+     * of the report tells whether there are new results.
+     */
+    _run() {
+        const before = this._lastRun.writtenAt;
+        this._running = true;
+        this.jsonRpc.runMutants().then(response => {
+            if (!response.result) {
+                notifier.showErrorMessage('The tests cannot be run from here.');
+                return;
+            }
+            this._lastRun = response.result;
+            if (response.result.writtenAt === before) {
+                notifier.showWarningMessage('The run wrote no report. The log says what happened to the tests.');
+            }
+        }).catch(() => {
+            notifier.showErrorMessage('The run of the tests failed. The log says why.');
+        }).finally(() => {
+            this._running = false;
+        });
+    }
+
     _renderLastRun() {
+        if (this._running) {
+            return html`The tests are running with the mutants. The results come when all of them are over.`;
+        }
         if (!this._lastRun.writtenAt) {
-            return html`No run of the tests tried the mutants yet. Run the tests with
+            return html`No run of the tests tried the mutants yet. Run them here, or run the tests with
                 <code>quarkus.mutation-testing.enabled=true</code>.`;
         }
         return html`Results of the run of the tests that ended at
