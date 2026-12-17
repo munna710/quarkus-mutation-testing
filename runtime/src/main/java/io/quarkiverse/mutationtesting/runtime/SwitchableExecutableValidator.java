@@ -56,7 +56,7 @@ final class SwitchableExecutableValidator implements ExecutableValidator {
 
     private static <T> Set<ConstraintViolation<T>> withoutActiveMutant(Set<ConstraintViolation<T>> violations,
             Method method) {
-        if (violations.isEmpty() || System.getProperty(ActiveMutant.PROPERTY) == null) {
+        if (violations.isEmpty() || ActiveMutant.current() == null) {
             return violations;
         }
         String className = method.getDeclaringClass().getName();

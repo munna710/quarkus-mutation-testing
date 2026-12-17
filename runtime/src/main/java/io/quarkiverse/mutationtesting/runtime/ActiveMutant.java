@@ -8,15 +8,25 @@ import java.util.Set;
  * It is kept in a system property, written as
  * {@code <fully qualified class>#<method>:<fully qualified annotation>} for an annotation of a method and with
  * {@code @<parameter index>} at the end for an annotation of a parameter, so that the code that runs the
- * tests can switch a mutant on and off without sharing a class loader with the application.
+ * tests can switch a mutant on and off without sharing a class loader with the application. An environment
+ * variable does the same for a whole run of the tests, when the mutant stays on from start to end.
  */
 public final class ActiveMutant {
 
     public static final String PROPERTY = "io.quarkiverse.mutationtesting.active-mutant";
 
+    public static final String ENVIRONMENT_VARIABLE = "QUARKUS_MUTATION_TESTING_ACTIVE_MUTANT";
+
     public static final int ON_METHOD = -1;
 
     private ActiveMutant() {
+    }
+
+    /**
+     * The active mutant, or {@code null} when none is switched on.
+     */
+    public static String current() {
+        return System.getProperty(PROPERTY, System.getenv(ENVIRONMENT_VARIABLE));
     }
 
     /**
@@ -34,7 +44,7 @@ public final class ActiveMutant {
      * @param parameterIndex the index of the parameter, or {@link #ON_METHOD} for the method itself
      */
     public static String annotationRemovedFrom(String className, String methodName, int parameterIndex) {
-        String active = System.getProperty(PROPERTY);
+        String active = current();
         if (active == null) {
             return null;
         }

@@ -103,6 +103,8 @@ public class AnnotationMutationRunner {
 
     private static final String RESULTS_FILE_VARIABLE = "QUARKUS_MUTATION_TESTING_RESULTS_FILE";
 
+    private static final String ACTIVE_MUTANT_VARIABLE = "QUARKUS_MUTATION_TESTING_ACTIVE_MUTANT";
+
     /** What the subclass without a mutant sets as its active mutant. It names no method, so it switches nothing. */
     private static final String CONTROL = "control:";
 
@@ -276,11 +278,14 @@ public class AnnotationMutationRunner {
      * classes. The subclass inherits the tests, switches the mutant on before them and off after them.
      * <p>
      * The extension records how every test ended and which mutant was active, and the results are read
-     * from that record, because a test of a nested class is not reported under the subclass. For every
-     * test class there is also a subclass that switches nothing on. A test that fails there fails
-     * because of the subclass, so it kills no mutant, and a test class whose subclass cannot run at all
-     * is not used. A test class that fails as a whole while a mutant is active, and not without it,
-     * kills the mutant.
+     * from that record, because a test of a nested class is not reported under the subclass.
+     * <p>
+     * For every test class there are also two subclasses that switch nothing on, one that runs before
+     * the subclasses of its mutants and one that runs after them. A test that fails in one of them fails
+     * because of the subclass or because it cannot run a second time in the same application, so here
+     * it kills no mutant. A mutant that such a test reaches, and that no other test kills, is run once
+     * more with these test classes in an application of their own. A test class that fails as a whole
+     * while a mutant is active, and not without it, kills the mutant.
      * <p>
      * A mutant that no test reaches is reported as {@link Status#NO_COVERAGE} without running anything,
      * and a mutant left without a usable test as {@link Status#ERROR}. The generated classes are deleted
@@ -334,8 +339,11 @@ public class AnnotationMutationRunner {
                 mutants.put(target, mutant);
                 testClassesOf.put(target, usable);
             }
+            for (String testClass : controlled) {
+                generated.add(writeSubclass(testClasses, testClass, CONTROL + testClass, subclasses));
+            }
             System.out.println("Mutants that can be switched: " + mutants.size() + ", left out: " + skipped
-                    + ", test classes to run: " + subclasses.size() + " (" + controlled.size()
+                    + ", test classes to run: " + subclasses.size() + " (" + 2 * controlled.size()
                     + " of them without a mutant)");
             if (!notSubclassed.isEmpty()) {
                 System.out.println("Test classes that cannot be subclassed and are not used: " + notSubclassed);
@@ -353,34 +361,17 @@ public class AnnotationMutationRunner {
             }
             long wall = System.currentTimeMillis() - start;
 
-            Map<String, List<TestResult>> resultsOf = new LinkedHashMap<>();
-            if (Files.exists(resultsFile)) {
-                for (String line : Files.readAllLines(resultsFile)) {
-                    String[] fields = line.split("\t", -1);
-                    if (fields.length != 5) {
-                        continue;
-                    }
-                    String reportedBy = fields[1];
-                    int nested = reportedBy.indexOf('$');
-                    if (nested > 0) {
-                        reportedBy = reportedBy.substring(0, nested);
-                    }
-                    Generated subclass = subclasses.get(reportedBy);
-                    String testClass = subclass == null ? reportedBy : subclass.testClass;
-                    String mutant = !fields[0].isEmpty() ? fields[0] : subclass == null ? "" : subclass.mutant;
-                    resultsOf.computeIfAbsent(mutant, k -> new ArrayList<>()).add(new TestResult(testClass,
-                            fields[1].replace(reportedBy, testClass) + "#" + fields[2], fields[2].isEmpty(),
-                            fields[3].equals("FAILED"), Long.parseLong(fields[4])));
-                }
-            }
+            Map<String, List<TestResult>> resultsOf = results(resultsFile, subclasses);
 
             Set<String> unusable = new TreeSet<>();
             Set<String> failingWithoutMutant = new TreeSet<>();
+            Set<String> passingWithoutMutant = new TreeSet<>();
             for (String testClass : controlled) {
                 List<TestResult> control = resultsOf.getOrDefault(CONTROL + testClass, List.of());
                 if (control.isEmpty() || control.stream().anyMatch(TestResult::ofClass)) {
                     unusable.add(testClass);
                 }
+                control.stream().filter(result -> !result.failed).forEach(result -> passingWithoutMutant.add(result.test));
                 control.stream().filter(TestResult::failed).forEach(result -> failingWithoutMutant.add(result.test));
             }
             if (!unusable.isEmpty()) {
@@ -390,6 +381,7 @@ public class AnnotationMutationRunner {
                 System.out.println("Tests that fail in a subclass without a mutant and are not counted: "
                         + failingWithoutMutant);
             }
+            Map<Target, Set<String>> inDoubt = new LinkedHashMap<>();
 
             List<Outcome> outcomes = new ArrayList<>();
             long inTests = 0;
@@ -402,9 +394,15 @@ public class AnnotationMutationRunner {
                 long millis = 0;
                 int testsRun = 0;
                 List<String> killedBy = new ArrayList<>();
+                Set<String> doubtful = new TreeSet<>(testClassesOf.get(target));
+                doubtful.retainAll(unusable);
                 for (TestResult result : resultsOf.getOrDefault(entry.getValue(), List.of())) {
                     millis += result.millis;
-                    if (unusable.contains(result.testClass) || failingWithoutMutant.contains(result.test)) {
+                    if (unusable.contains(result.testClass)) {
+                        continue;
+                    }
+                    if (failingWithoutMutant.contains(result.test) || !result.ofClass && !passingWithoutMutant.contains(result.test)) {
+                        doubtful.add(result.testClass);
                         continue;
                     }
                     testsRun++;
@@ -413,9 +411,25 @@ public class AnnotationMutationRunner {
                     }
                 }
                 inTests += millis;
+                if (killedBy.isEmpty() && !doubtful.isEmpty()) {
+                    inDoubt.put(target, doubtful);
+                    continue;
+                }
                 Status status = testsRun == 0 ? Status.ERROR : killedBy.isEmpty() ? Status.SURVIVED : Status.KILLED;
                 outcomes.add(new Outcome(target, new Result(status, testsRun, killedBy), millis));
             }
+            if (!inDoubt.isEmpty()) {
+                System.out.println("Mutants that are run once more in an application of their own: " + inDoubt.size());
+            }
+            for (Path file : generated) {
+                Files.deleteIfExists(file);
+            }
+            for (Map.Entry<Target, Set<String>> entry : inDoubt.entrySet()) {
+                long freshStart = System.currentTimeMillis();
+                Result result = runAlone(module, mavenArgs, mutants.get(entry.getKey()), entry.getValue(), resultsFile);
+                outcomes.add(new Outcome(entry.getKey(), result, System.currentTimeMillis() - freshStart));
+            }
+            wall = System.currentTimeMillis() - start;
             report(outcomes, inTests, wall - inTests, csv);
             compare(outcomes, wall, reference.testsRun, referenceMillis);
         } finally {
@@ -423,6 +437,62 @@ public class AnnotationMutationRunner {
                 Files.deleteIfExists(file);
             }
         }
+    }
+
+    /**
+     * Reads what the extension recorded about every test: the results by active mutant. A test that a
+     * generated subclass inherited is given back under the name of the test class it was written in.
+     */
+    private static Map<String, List<TestResult>> results(Path resultsFile, Map<String, Generated> subclasses)
+            throws IOException {
+        Map<String, List<TestResult>> resultsOf = new LinkedHashMap<>();
+        if (!Files.exists(resultsFile)) {
+            return resultsOf;
+        }
+        for (String line : Files.readAllLines(resultsFile)) {
+            String[] fields = line.split("\t", -1);
+            if (fields.length != 5) {
+                continue;
+            }
+            String reportedBy = fields[1];
+            int nested = reportedBy.indexOf('$');
+            if (nested > 0) {
+                reportedBy = reportedBy.substring(0, nested);
+            }
+            Generated subclass = subclasses.get(reportedBy);
+            String testClass = subclass == null ? reportedBy : subclass.testClass;
+            String mutant = !fields[0].isEmpty() ? fields[0] : subclass == null ? "" : subclass.mutant;
+            resultsOf.computeIfAbsent(mutant, k -> new ArrayList<>()).add(new TestResult(testClass,
+                    fields[1].replace(reportedBy, testClass) + "#" + fields[2], fields[2].isEmpty(),
+                    fields[3].equals("FAILED"), Long.parseLong(fields[4])));
+        }
+        return resultsOf;
+    }
+
+    /**
+     * Runs the given test classes in an application of their own, with the mutant switched on from start
+     * to end. This is for the tests that cannot run a second time in the same application, because of
+     * what the first run left behind: they fail in a subclass whatever the mutant. The generated
+     * subclasses must be gone by then. A test class is a bean, and with its subclasses around it cannot
+     * be told apart from them.
+     */
+    private static Result runAlone(Path module, List<String> mavenArgs, String mutant, Set<String> tests, Path resultsFile)
+            throws Exception {
+        Files.deleteIfExists(resultsFile);
+        List<String> command = new ArrayList<>(List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false",
+                "-Dtest=" + String.join(",", tests)));
+        command.addAll(mavenArgs);
+        ProcessBuilder builder = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true)
+                .redirectOutput(module.resolve("target/mutation-run-alone.log").toFile());
+        builder.environment().put(RESULTS_FILE_VARIABLE, resultsFile.toString());
+        builder.environment().put(ACTIVE_MUTANT_VARIABLE, mutant);
+        builder.start().waitFor();
+        List<TestResult> results = results(resultsFile, Map.of()).getOrDefault(mutant, List.of());
+        List<String> killedBy = results.stream().filter(TestResult::failed)
+                .map(result -> result.test.substring(result.test.lastIndexOf('.') + 1) + (result.ofClass ? "(class)" : ""))
+                .toList();
+        Status status = results.isEmpty() ? Status.ERROR : killedBy.isEmpty() ? Status.SURVIVED : Status.KILLED;
+        return new Result(status, results.size(), killedBy);
     }
 
     /**

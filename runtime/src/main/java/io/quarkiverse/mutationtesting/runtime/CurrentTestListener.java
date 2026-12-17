@@ -30,7 +30,7 @@ public class CurrentTestListener implements TestExecutionListener {
         System.setProperty(MutantCoverage.CURRENT_TEST_PROPERTY, source.getClassName());
         if (MutantResults.isRecording()) {
             started.put(testIdentifier.getUniqueId(),
-                    new Started(System.getProperty(ActiveMutant.PROPERTY), System.nanoTime()));
+                    new Started(ActiveMutant.current(), System.nanoTime()));
         }
     }
 
@@ -42,7 +42,7 @@ public class CurrentTestListener implements TestExecutionListener {
                 testIdentifier.getSource()
                         .filter(ClassSource.class::isInstance)
                         .map(ClassSource.class::cast)
-                        .ifPresent(source -> MutantResults.finished(System.getProperty(ActiveMutant.PROPERTY),
+                        .ifPresent(source -> MutantResults.finished(ActiveMutant.current(),
                                 source.getClassName(), "", status, 0));
             }
             return;
