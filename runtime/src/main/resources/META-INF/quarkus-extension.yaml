@@ -1,9 +1,11 @@
 name: Mutation Testing
-#description: Quarkus-aware mutation testing built on PIT
+description: "Mutation testing for Quarkus applications that removes annotations Quarkus resolves at build time (such as @RolesAllowed, @Transactional and validation constraints) and checks that a test notices."
 metadata:
-#  keywords:
-#    - mutation-testing
-#  guide: https://docs.quarkiverse.io/quarkus-mutation-testing/dev/ # To create and publish this guide, see https://github.com/quarkiverse/quarkiverse/wiki#documenting-your-extension
-#  categories:
-#    - "miscellaneous"
-#  status: "preview"
+  keywords:
+    - mutation-testing
+    - testing
+    - test-quality
+  guide: https://docs.quarkiverse.io/quarkus-mutation-testing/dev/
+  categories:
+    - "miscellaneous"
+  status: "experimental"
