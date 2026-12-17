@@ -41,7 +41,9 @@ class MutationTestingDevUIProcessor {
             BuildProducer<BuildTimeActionBuildItem> actions) {
         Map<Mutant, Switchability> mutants = MutantDiscovery.mutants(archives.getRootArchive().getIndex(),
                 MutantSelection.of(config));
-        Path report = MutationTestingProcessor.reportDirectory(config, outputTarget).resolve("mutations.tsv");
+        Path reportDirectory = MutationTestingProcessor.reportDirectory(config, outputTarget);
+        Path report = reportDirectory.resolve("mutations.tsv");
+        Path projectDirectory = outputTarget.getOutputDirectory().toAbsolutePath().getParent();
 
         CardPageBuildItem card = new CardPageBuildItem();
         card.addPage(Page.webComponentPageBuilder()
@@ -58,6 +60,17 @@ class MutationTestingDevUIProcessor {
                         + " the tests with quarkus.mutation-testing.enabled=true: KILLED, SURVIVED, UNDECIDED, NOT_RUN,"
                         + " NO_COVERAGE, NOT_SWITCHED, or no result when no run tried it.")
                 .function(ignored -> LastRun.read(mutants, report))
+                .enableMcpFunctionByDefault()
+                .build();
+        action.actionBuilder()
+                .methodName("getMutantDetails")
+                .description("Returns the source location, removed annotation, last result, and reaching test classes"
+                        + " with their source locations for one annotation mutant.")
+                .parameter("mutant", "The name of the mutant, as getMutants returns it.")
+                .function(params -> MutantDetails.find(mutants, reportDirectory, projectDirectory,
+                        className -> MutationTestingProcessor.classFile(archives.getRootArchive(), className),
+                        params.get("mutant")))
+                .enableMcpFunctionByDefault()
                 .build();
         action.actionBuilder()
                 .methodName("runMutants")
@@ -71,6 +84,7 @@ class MutationTestingDevUIProcessor {
                     }
                     return DevModeMutationRunner.runAllAsync(tests.get(), mutants, report);
                 })
+                .enableMcpFunctionByDefault()
                 .build();
         action.actionBuilder()
                 .methodName("runMutant")
@@ -85,6 +99,7 @@ class MutationTestingDevUIProcessor {
                     }
                     return DevModeMutationRunner.runOneMutantAsync(tests.get(), mutants, report, params.get("mutant"));
                 })
+                .enableMcpFunctionByDefault()
                 .build();
         actions.produce(action);
     }

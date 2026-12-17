@@ -181,7 +181,7 @@ class MutationTestingProcessor {
         return outputTarget.getOutputDirectory().resolve(config.report().directory()).toAbsolutePath();
     }
 
-    private static byte[] classFile(ApplicationArchive archive, String className) {
+    static byte[] classFile(ApplicationArchive archive, String className) {
         return archive.apply(tree -> {
             Path file = tree.getPath(className.replace('.', '/') + ".class");
             try {

@@ -98,6 +98,29 @@ public class MutationRunFromDevUITest extends DevUIJsonRPCTest {
         });
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    public void detailsOfAMutantIncludeSourceLocationAndReachingTests() throws Exception {
+        String greet = (String) mutant(mutants(), "greet").get("name");
+        startTheRun("runMutant", Map.of("mutant", greet));
+        await().atMost(LONGER_THAN_THE_RUN)
+                .untilAsserted(() -> assertThat(mutant(mutants(), "greet").get("result")).isEqualTo("KILLED"));
+
+        Map<String, Object> details = executeJsonRPCMethod(Map.class, "getMutantDetails", Map.of("mutant", greet));
+
+        assertThat(details.get("name")).isEqualTo(greet);
+        assertThat(details.get("annotation")).isEqualTo("jakarta.validation.constraints.NotBlank");
+        assertThat(details.get("result")).isEqualTo("KILLED");
+        Map<String, Object> sourceLocation = (Map<String, Object>) details.get("sourceLocation");
+        assertThat((String) sourceLocation.get("file")).endsWith("GreetingResource.java");
+        assertThat(((Number) sourceLocation.get("line")).intValue()).isGreaterThan(1);
+        List<Map<String, Object>> reachingTests = (List<Map<String, Object>>) details.get("reachingTests");
+        assertThat(reachingTests).singleElement().satisfies(test -> {
+            assertThat(test.get("className")).isEqualTo(GreetingET.class.getName());
+            assertThat((String) test.get("sourceFile")).endsWith("GreetingET.java");
+        });
+    }
+
     /**
      * The answer comes when the run is over, which can be after this class stops waiting for it. What the
      * run did is seen in the report.
