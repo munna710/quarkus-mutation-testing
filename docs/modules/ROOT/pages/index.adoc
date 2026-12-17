@@ -87,7 +87,7 @@ The run ends with a summary. This is the one of the sample module of the extensi
 
 [source]
 ----
-Mutation testing: 8 mutants, 3 killed, 1 survived, 1 undecided, 1 without coverage, 2 not switched
+Mutation testing: 8 mutants, 3 killed, 1 survived, 1 undecided, 1 without coverage, 0 not run, 2 not switched
 No test notices when VerdictsResource#unchecked is no longer @RolesAllowed. Reached by: VerdictsTest
 No test reaches VerdictsResource#untested, which is @Transactional.
 Not decided for parameter 0 of VerdictsResource#once, which is @NotBlank: VerdictsTest#testBlankNameIsRejectedOnce() also fails without a mutant.
@@ -96,7 +96,7 @@ Tests that do not pass twice in the same application and so cannot decide a muta
 Mutation report: /work/orders/target/mutation-testing/mutations.tsv
 ----
 
-Every mutant ends with one of five results:
+Every mutant ends with one of six results:
 
 [cols="1,3,3"]
 |===
@@ -120,6 +120,10 @@ The summary names the test classes that reach the method, which is where the mis
 nothing about the mutant.
 |Make the test repeatable. Most often it depends on data that an earlier run left behind.
 
+|Not run
+|Tests reach the method, but the run was at its limit before the mutant was tried with all of them.
+|Raise the limit, or leave it for a run that has more time. See <<limits>>.
+
 |Not switched
 |The extension cannot take this annotation away while the application is running. The summary says why.
 |Nothing for now. See <<not-mutated>>.
@@ -132,8 +136,9 @@ listed in `non-repeatable-tests.txt` in the same directory.
 
 Every mutant that can be switched is also written to `mutations.xml` in that directory, in the format of the file
 with the same name that PIT writes, for the build servers and dashboards that already read it. The line of a mutant
-is the first line of the body of its method, because the class file does not say where an annotation is. An
-undecided mutant has the status `NOT_STARTED`, and a mutant that cannot be switched is left out.
+is the first line of the body of its method, because the class file does not say where an annotation is. A
+mutant that is undecided or was not run has the status `NOT_STARTED`, and a mutant that cannot be switched is left
+out.
 
 == Choosing what is mutated
 
@@ -149,6 +154,25 @@ quarkus.mutation-testing.exclude-classes=LegacyOrderResource
 
 A mutant that is not chosen does not appear in the report. The xref:config-reference.adoc[configuration reference]
 describes every property.
+
+[[limits]]
+== Limiting a run
+
+A run tries every mutant that the tests reach. Two properties stop it earlier:
+
+[source,properties]
+----
+quarkus.mutation-testing.max-mutants=20
+quarkus.mutation-testing.time-budget=10m
+----
+
+`max-mutants` counts the mutants of the whole run, and the first ones that the tests reach are tried. `time-budget`
+is counted from the first test class: when it is spent, the mutant that is being tried is finished and no other one
+is started. The mutants that the tests reach and that were not tried are reported as not run. The summary counts
+them, and `mutations.tsv` names them.
+
+With `max-mutants=0` no mutant is tried and every test runs once. The report then lists the annotated methods that
+no test reaches.
 
 [[not-mutated]]
 == What is mutated and what is not

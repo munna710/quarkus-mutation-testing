@@ -51,6 +51,12 @@ public final class MutationReport {
         UNDECIDED,
 
         /**
+         * A test reaches the method, but the run was at its limit of mutants or of time before the mutant
+         * was tried with every test class that reaches it.
+         */
+        NOT_RUN,
+
+        /**
          * No test reaches the method.
          */
         NO_COVERAGE,
@@ -63,8 +69,8 @@ public final class MutationReport {
 
     /**
      * @param detail the test that killed the mutant, the tests that could not decide it, the test classes
-     *        that reach a mutant that survived, each separated by a semicolon and a space, or why it was not
-     *        switched
+     *        that reach a mutant that survived or was not run, each separated by a semicolon and a space, or
+     *        why it was not switched
      */
     public record Entry(Mutant mutant, Status status, String detail) {
     }
@@ -89,12 +95,25 @@ public final class MutationReport {
         if (!cannotDecide.isEmpty()) {
             return new Entry(mutant, Status.UNDECIDED, String.join(SEPARATOR, cannotDecide));
         }
+        return new Entry(mutant, Status.SURVIVED, testClassesOf(reachedBy));
+    }
+
+    /**
+     * What a test class says about a mutant that it reaches and was not allowed to try.
+     *
+     * @param reachedBy the tests of the class that reach the method of the mutant
+     */
+    public static Entry notRun(Mutant mutant, Set<String> reachedBy) {
+        return new Entry(mutant, Status.NOT_RUN, testClassesOf(reachedBy));
+    }
+
+    private static String testClassesOf(Set<String> tests) {
         Set<String> testClasses = new TreeSet<>();
-        for (String test : reachedBy) {
+        for (String test : tests) {
             int method = test.indexOf('#');
             testClasses.add(method < 0 ? test : test.substring(0, method));
         }
-        return new Entry(mutant, Status.SURVIVED, String.join(SEPARATOR, testClasses));
+        return String.join(SEPARATOR, testClasses);
     }
 
     private MutationReport() {
@@ -126,7 +145,8 @@ public final class MutationReport {
 
     /**
      * Adds what one test class found out about a mutant of the report. A mutant that one class kills is
-     * killed, whatever the others say.
+     * killed, whatever the others say, and a mutant that survived one class is not known to survive while
+     * another class that reaches it did not try it.
      */
     public void add(Entry entry) {
         Entry known = entries.get(entry.mutant());
@@ -148,8 +168,9 @@ public final class MutationReport {
 
     private static int weight(Status status) {
         return switch (status) {
-            case KILLED -> 3;
-            case UNDECIDED -> 2;
+            case KILLED -> 4;
+            case UNDECIDED -> 3;
+            case NOT_RUN -> 2;
             case SURVIVED -> 1;
             default -> 0;
         };
@@ -243,11 +264,16 @@ public final class MutationReport {
                 + count[Status.SURVIVED.ordinal()] + " survived, "
                 + count[Status.UNDECIDED.ordinal()] + " undecided, "
                 + count[Status.NO_COVERAGE.ordinal()] + " without coverage, "
+                + count[Status.NOT_RUN.ordinal()] + " not run, "
                 + count[Status.NOT_SWITCHED.ordinal()] + " not switched");
         lines.addAll(survived);
         lines.addAll(withoutCoverage);
         lines.addAll(undecided);
         lines.addAll(notSwitched);
+        if (count[Status.NOT_RUN.ordinal()] > 0) {
+            lines.add("The run reached quarkus.mutation-testing.max-mutants or quarkus.mutation-testing.time-budget"
+                    + " before it tried " + count[Status.NOT_RUN.ordinal()] + " of the mutants that the tests reach.");
+        }
         if (!nonRepeatableTests.isEmpty()) {
             List<String> tests = new ArrayList<>();
             for (String test : nonRepeatableTests) {

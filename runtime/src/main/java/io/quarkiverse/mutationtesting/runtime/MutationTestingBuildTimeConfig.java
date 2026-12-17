@@ -1,7 +1,9 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 import io.quarkus.runtime.annotations.ConfigPhase;
 import io.quarkus.runtime.annotations.ConfigRoot;
@@ -55,6 +57,24 @@ public interface MutationTestingBuildTimeConfig {
      * matches both is not mutated.
      */
     Optional<List<String>> excludeClasses();
+
+    /**
+     * The most mutants that a run of the tests tries. There is no limit when this is not set.
+     * <p>
+     * The first mutants that the tests reach are tried, and the other ones that the tests reach are reported
+     * as not run. With {@code 0} no mutant is tried and every test runs once, which is enough to list the
+     * annotated methods that no test reaches.
+     */
+    OptionalInt maxMutants();
+
+    /**
+     * The time, counted from the first test class, after which a run of the tests tries no further mutant.
+     * There is no limit when this is not set.
+     * <p>
+     * A mutant that is being tried is finished, and the ones that the tests reach and were not tried are
+     * reported as not run.
+     */
+    Optional<Duration> timeBudget();
 
     interface Mutators {
 

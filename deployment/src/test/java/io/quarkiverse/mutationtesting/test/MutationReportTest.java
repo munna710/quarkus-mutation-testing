@@ -163,7 +163,8 @@ class MutationReportTest {
                 new Entry(FIND, Status.NOT_SWITCHED, "OVERLOADED_METHOD"));
 
         assertThat(MutationReport.summary(entries, List.of(COUNTS))).containsExactly(
-                "Mutation testing: 5 mutants, 1 killed, 1 survived, 1 undecided, 1 without coverage, 1 not switched",
+                "Mutation testing: 5 mutants, 1 killed, 1 survived, 1 undecided, 1 without coverage, 0 not run,"
+                        + " 1 not switched",
                 "No test notices when parameter 0 of OrderService#refund is no longer @NotBlank."
                         + " Reached by: OrderTest, OrderFlowTest$Lists",
                 "No test reaches OrderService#find, which is @RolesAllowed.",
@@ -180,6 +181,39 @@ class MutationReportTest {
         List<Entry> entries = List.of(new Entry(CANCEL, Status.KILLED, ROLLS_BACK));
 
         assertThat(MutationReport.summary(entries, List.of())).containsExactly(
-                "Mutation testing: 1 mutants, 1 killed, 0 survived, 0 undecided, 0 without coverage, 0 not switched");
+                "Mutation testing: 1 mutants, 1 killed, 0 survived, 0 undecided, 0 without coverage, 0 not run,"
+                        + " 0 not switched");
+    }
+
+    @Test
+    void aMutantThatOneTestClassWasNotAllowedToTryIsNotRunUnlessAnotherClassKillsIt() {
+        Map<Mutant, Switchability> mutants = new LinkedHashMap<>();
+        mutants.put(CANCEL, Switchability.SWITCHABLE);
+        mutants.put(REFUND, Switchability.SWITCHABLE);
+        MutationReport report = MutationReport.of(mutants);
+
+        report.add(new Entry(CANCEL, Status.SURVIVED, "com.acme.OrderTest"));
+        report.add(MutationReport.notRun(CANCEL, Set.of(LISTS)));
+        report.add(MutationReport.notRun(REFUND, Set.of(LISTS)));
+        report.add(new Entry(REFUND, Status.KILLED, ROLLS_BACK));
+        report.add(MutationReport.notRun(REFUND, Set.of(COUNTS)));
+
+        assertThat(report.entries()).containsExactly(
+                new Entry(CANCEL, Status.NOT_RUN, "com.acme.OrderFlowTest$Lists"),
+                new Entry(REFUND, Status.KILLED, ROLLS_BACK));
+    }
+
+    @Test
+    void theMutantsThatTheLimitOfTheRunLeftOutAreCountedAndNotListedOneByOne() {
+        List<Entry> entries = List.of(
+                new Entry(CANCEL, Status.KILLED, ROLLS_BACK),
+                new Entry(REFUND, Status.NOT_RUN, "com.acme.OrderTest"),
+                new Entry(FIND, Status.NOT_RUN, "com.acme.OrderTest"));
+
+        assertThat(MutationReport.summary(entries, List.of())).containsExactly(
+                "Mutation testing: 3 mutants, 1 killed, 0 survived, 0 undecided, 0 without coverage, 2 not run,"
+                        + " 0 not switched",
+                "The run reached quarkus.mutation-testing.max-mutants or quarkus.mutation-testing.time-budget"
+                        + " before it tried 2 of the mutants that the tests reach.");
     }
 }
