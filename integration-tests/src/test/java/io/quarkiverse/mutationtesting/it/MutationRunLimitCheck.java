@@ -17,9 +17,9 @@ import io.quarkiverse.mutationtesting.runtime.MutationReport.Status;
 
 /**
  * Reads the report that the tests of this module left behind when they ran with
- * {@code quarkus.mutation-testing.max-mutants=1} and without {@code VerdictsTest} among the test classes
- * that are repeated. It only runs in the Surefire execution that names that report, before the run without
- * a limit writes its own.
+ * {@code quarkus.mutation-testing.max-mutants=1}, without {@code VerdictsTest} among the test classes that
+ * are repeated, and with a report directory of their own. It only runs in the Surefire execution that names
+ * that report.
  */
 @EnabledIfSystemProperty(named = MutationRunLimitCheck.REPORT_PROPERTY, matches = ".+")
 class MutationRunLimitCheck {

@@ -86,6 +86,7 @@
                                 <quarkus.mutation-testing.enabled>true</quarkus.mutation-testing.enabled>
                                 <quarkus.mutation-testing.max-mutants>1</quarkus.mutation-testing.max-mutants>
                                 <quarkus.mutation-testing.exclude-tests>VerdictsTest</quarkus.mutation-testing.exclude-tests>
+                                <quarkus.mutation-testing.report.directory>limited-mutation-run</quarkus.mutation-testing.report.directory>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>
@@ -99,7 +100,7 @@
                                 <include>**/MutationRunLimitCheck.java</include>
                             </includes>
                             <systemPropertyVariables>
-                                <mutation.limited-report>${project.build.directory}/mutation-testing/mutations.tsv</mutation.limited-report>
+                                <mutation.limited-report>${project.build.directory}/limited-mutation-run/mutations.tsv</mutation.limited-report>
                             </systemPropertyVariables>
                         </configuration>
                     </execution>

@@ -152,7 +152,8 @@ class MutationTestingProcessor {
                     + failUnder);
         }
         Thresholds thresholds = new Thresholds(failUnder, config.failOnUncovered());
-        Path reportDirectory = outputTarget.getOutputDirectory().resolve("mutation-testing").toAbsolutePath();
+        Path reportDirectory = outputTarget.getOutputDirectory().resolve(config.report().directory())
+                .toAbsolutePath();
         String report = reportDirectory.resolve("mutations.tsv").toString();
         try {
             Files.createDirectories(reportDirectory);

@@ -17,7 +17,7 @@ endif::add-copy-button-to-config-props[]
 --
 Whether the tests are repeated with every annotation mutant of the application.
 
-When it is set, every `@QuarkusTest` class runs once more for each mutant that its tests reach, in the same run of the tests and without starting the application again. A test that fails with a mutant kills it and does not fail the build. The result is summed up at the end of the run and written to `mutation-testing` in the build directory, as `mutations.tsv` and, in the format of PIT, as `mutations.xml`.
+When it is set, every `@QuarkusTest` class runs once more for each mutant that its tests reach, in the same run of the tests and without starting the application again. A test that fails with a mutant kills it and does not fail the build. The result is summed up at the end of the run and written to the directory of `report.directory`, as `mutations.tsv` and, in the format of PIT, as `mutations.xml`.
 
 It only has an effect on the tests, so it can be set for a profile, on the command line or by an environment variable.
 
@@ -281,6 +281,27 @@ endif::add-copy-button-to-env-var[]
 --
 |boolean
 |`+++false+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-report-directory]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-report-directory[`+++quarkus.mutation-testing.report.directory+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.report.directory+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The directory that the result of a run is written to. A path that is not absolute is taken from the build directory, which is `target` with Maven.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_REPORT_DIRECTORY+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_REPORT_DIRECTORY+++`
+endif::add-copy-button-to-env-var[]
+--
+|string
+|`+++mutation-testing+++`
 
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
