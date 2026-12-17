@@ -1,0 +1,322 @@
+package io.quarkiverse.mutationtesting.runtime;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.Spliterator;
+import java.util.Spliterators;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
+
+import org.junit.jupiter.api.extension.AfterClassTemplateInvocationCallback;
+import org.junit.jupiter.api.extension.BeforeClassTemplateInvocationCallback;
+import org.junit.jupiter.api.extension.ClassTemplateInvocationContext;
+import org.junit.jupiter.api.extension.ClassTemplateInvocationContextProvider;
+import org.junit.jupiter.api.extension.Extension;
+import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
+import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
+import org.junit.platform.commons.support.AnnotationSupport;
+import org.opentest4j.TestAbortedException;
+
+import io.quarkiverse.mutationtesting.runtime.MutationReport.Entry;
+import io.quarkiverse.mutationtesting.runtime.MutationReport.Status;
+
+/**
+ * Repeats a test class marked with {@link MutationRun}: once without a mutant, once for every mutant that
+ * the tests of the class reached in that first repetition, and once more without a mutant.
+ * <p>
+ * JUnit asks for a repetition only when the one before it is over, so the mutants are chosen from what the
+ * first repetition reached. A test that fails with a mutant is not reported as failed, it is written to
+ * the report as the test that killed the mutant. The last repetition tells which tests fail when they run
+ * again in the same application, whatever the mutant, so that they do not count as kills.
+ * <p>
+ * The report file and two system properties carry what the test classes found from one class to the
+ * next, because test classes that use different test profiles do not share a class loader.
+ */
+public class MutantInvocations implements ClassTemplateInvocationContextProvider {
+
+    /**
+     * The report file of the run in progress, for the test classes that come next and for
+     * {@link CurrentTestListener}.
+     */
+    public static final String REPORT_PROPERTY = "io.quarkiverse.mutationtesting.report-file";
+
+    /**
+     * Ends a run of the tests, so that the next one in the same JVM, as in continuous testing, starts its
+     * coverage again and does not go on from this report.
+     */
+    static void forgetTheCoverageNextTo(Path reportFile) {
+        if (coverageNextTo(reportFile).toString().equals(System.getProperty(MutantCoverage.FILE_PROPERTY))) {
+            System.clearProperty(MutantCoverage.FILE_PROPERTY);
+        }
+    }
+
+    private static Path coverageNextTo(Path reportFile) {
+        return reportFile.resolveSibling("coverage.tsv");
+    }
+
+    @Override
+    public boolean supportsClassTemplate(ExtensionContext context) {
+        return AnnotationSupport.isAnnotated(context.getRequiredTestClass(), MutationRun.class);
+    }
+
+    @Override
+    public Stream<ClassTemplateInvocationContext> provideClassTemplateInvocationContexts(ExtensionContext context) {
+        Class<?> testClass = context.getRequiredTestClass();
+        MutationRun run = AnnotationSupport.findAnnotation(testClass, MutationRun.class).orElseThrow();
+        Repetitions repetitions = new Repetitions(testClass, Path.of(run.report()));
+        return StreamSupport.stream(Spliterators.spliteratorUnknownSize(repetitions, Spliterator.ORDERED), false);
+    }
+
+    private static final class Repetitions implements Iterator<ClassTemplateInvocationContext> {
+
+        private final Class<?> testClass;
+        private final Path reportFile;
+        private final Path coverageFile;
+        private final List<Entry> mutants;
+        private final Set<String> failedWithoutMutant = ConcurrentHashMap.newKeySet();
+        private final Map<Mutant, Set<String>> failedWithMutant = new LinkedHashMap<>();
+        private Deque<Mutant> reached;
+        private boolean started;
+        private boolean finished;
+
+        Repetitions(Class<?> testClass, Path reportFile) {
+            this.testClass = testClass;
+            this.reportFile = reportFile;
+            this.mutants = mutantsOfTheApplication(testClass);
+            this.coverageFile = coverageFile(reportFile);
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (!started) {
+                return true;
+            }
+            if (reached == null) {
+                return false;
+            }
+            return !reached.isEmpty() || (!failedWithMutant.isEmpty() && !finished);
+        }
+
+        @Override
+        public ClassTemplateInvocationContext next() {
+            if (!started) {
+                started = true;
+                return repetition("without a mutant", new Repetition(null, false));
+            }
+            Mutant mutant = reached.poll();
+            if (mutant != null) {
+                failedWithMutant.put(mutant, ConcurrentHashMap.newKeySet());
+                return repetition(mutant.name(), new Repetition(mutant, false));
+            }
+            finished = true;
+            return repetition("without a mutant, again", new Repetition(null, true));
+        }
+
+        private static ClassTemplateInvocationContext repetition(String name, Repetition repetition) {
+            return new ClassTemplateInvocationContext() {
+                @Override
+                public String getDisplayName(int invocationIndex) {
+                    return name;
+                }
+
+                @Override
+                public List<Extension> getAdditionalExtensions() {
+                    return List.of(repetition);
+                }
+            };
+        }
+
+        private void chooseTheMutantsThatTheTestsReached() {
+            Set<String> methods = new HashSet<>();
+            String nested = testClass.getName() + "$";
+            for (String line : readLines(coverageFile)) {
+                int tab = line.indexOf('\t');
+                if (tab < 0) {
+                    continue;
+                }
+                String test = line.substring(0, tab);
+                if (test.equals(testClass.getName()) || test.startsWith(nested)) {
+                    methods.add(line.substring(tab + 1));
+                }
+            }
+            reached = new ArrayDeque<>();
+            for (Entry entry : mutants) {
+                if (entry.status() != Status.NOT_SWITCHED && methods.contains(entry.mutant().method())) {
+                    reached.add(entry.mutant());
+                }
+            }
+            if (reached.isEmpty()) {
+                report();
+            }
+        }
+
+        private void report() {
+            synchronized (MutantInvocations.class) {
+                boolean firstClassOfTheRun = !reportFile.toString().equals(System.getProperty(REPORT_PROPERTY));
+                MutationReport report = firstClassOfTheRun || !Files.exists(reportFile)
+                        ? MutationReport.of(mutants)
+                        : MutationReport.of(read(reportFile));
+                for (Map.Entry<Mutant, Set<String>> failed : failedWithMutant.entrySet()) {
+                    report.add(MutationReport.verdict(failed.getKey(), failed.getValue(), failedWithoutMutant));
+                }
+                try {
+                    MutationReport.write(reportFile, report.entries());
+                } catch (IOException e) {
+                    throw new UncheckedIOException("Could not write the mutation report to " + reportFile, e);
+                }
+                System.setProperty(REPORT_PROPERTY, reportFile.toString());
+            }
+        }
+
+        private final class Repetition implements BeforeClassTemplateInvocationCallback,
+                AfterClassTemplateInvocationCallback, TestExecutionExceptionHandler,
+                LifecycleMethodExecutionExceptionHandler {
+
+            private final Mutant mutant;
+            private final boolean last;
+
+            Repetition(Mutant mutant, boolean last) {
+                this.mutant = mutant;
+                this.last = last;
+            }
+
+            @Override
+            public void beforeClassTemplateInvocation(ExtensionContext context) {
+                if (mutant == null) {
+                    System.clearProperty(ActiveMutant.PROPERTY);
+                } else {
+                    System.setProperty(ActiveMutant.PROPERTY, mutant.name());
+                }
+            }
+
+            @Override
+            public void afterClassTemplateInvocation(ExtensionContext context) {
+                System.clearProperty(ActiveMutant.PROPERTY);
+                if (last) {
+                    report();
+                } else if (mutant == null) {
+                    chooseTheMutantsThatTheTestsReached();
+                }
+            }
+
+            @Override
+            public void handleTestExecutionException(ExtensionContext context, Throwable throwable) throws Throwable {
+                failed(context, throwable);
+            }
+
+            @Override
+            public void handleBeforeAllMethodExecutionException(ExtensionContext context, Throwable throwable)
+                    throws Throwable {
+                failed(context, throwable);
+            }
+
+            @Override
+            public void handleBeforeEachMethodExecutionException(ExtensionContext context, Throwable throwable)
+                    throws Throwable {
+                failed(context, throwable);
+            }
+
+            @Override
+            public void handleAfterEachMethodExecutionException(ExtensionContext context, Throwable throwable)
+                    throws Throwable {
+                failed(context, throwable);
+            }
+
+            @Override
+            public void handleAfterAllMethodExecutionException(ExtensionContext context, Throwable throwable)
+                    throws Throwable {
+                failed(context, throwable);
+            }
+
+            /**
+             * Only the first repetition is the run of the tests that the build is about, so only there a
+             * failure is reported to JUnit.
+             */
+            private void failed(ExtensionContext context, Throwable throwable) throws Throwable {
+                if (throwable instanceof TestAbortedException) {
+                    throw throwable;
+                }
+                String test = TestName.of(context.getUniqueId());
+                if (mutant != null) {
+                    failedWithMutant.get(mutant).add(test);
+                    return;
+                }
+                failedWithoutMutant.add(test);
+                if (!last) {
+                    throw throwable;
+                }
+            }
+        }
+
+        private static List<Entry> mutantsOfTheApplication(Class<?> testClass) {
+            InputStream resource = testClass.getClassLoader().getResourceAsStream(MutationReport.MUTANTS_RESOURCE);
+            if (resource == null) {
+                resource = Thread.currentThread().getContextClassLoader()
+                        .getResourceAsStream(MutationReport.MUTANTS_RESOURCE);
+            }
+            if (resource == null) {
+                throw new IllegalStateException("The list of mutants of the application was not found for "
+                        + testClass.getName() + ", although quarkus.mutation-testing.enabled is set");
+            }
+            try (InputStream in = resource) {
+                return MutationReport.parse(new String(in.readAllBytes(), StandardCharsets.UTF_8).lines().toList());
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not read the list of mutants of the application", e);
+            }
+        }
+
+        /**
+         * The file that {@link MutantCoverage} writes to. Unless one is already named, it is a file next
+         * to the report, started again with every run of the tests.
+         */
+        private static Path coverageFile(Path reportFile) {
+            String named = System.getProperty(MutantCoverage.FILE_PROPERTY,
+                    System.getenv(MutantCoverage.FILE_ENVIRONMENT_VARIABLE));
+            if (named != null) {
+                return Path.of(named);
+            }
+            Path file = coverageNextTo(reportFile);
+            try {
+                Files.createDirectories(file.toAbsolutePath().getParent());
+                Files.deleteIfExists(file);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not start the coverage of the mutants in " + file, e);
+            }
+            System.setProperty(MutantCoverage.FILE_PROPERTY, file.toString());
+            return file;
+        }
+
+        private static List<String> readLines(Path file) {
+            if (!Files.exists(file)) {
+                return List.of();
+            }
+            try {
+                return Files.readAllLines(file, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not read " + file, e);
+            }
+        }
+
+        private static List<Entry> read(Path file) {
+            try {
+                return MutationReport.read(file);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Could not read the mutation report in " + file, e);
+            }
+        }
+    }
+}
