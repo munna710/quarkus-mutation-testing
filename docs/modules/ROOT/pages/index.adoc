@@ -141,6 +141,16 @@ is the first line of the body of its method, because the class file does not say
 mutant that is undecided or was not run has the status `NOT_STARTED`, and a mutant that cannot be switched is left
 out.
 
+[[dev-ui]]
+== The mutants in the Dev UI
+
+In dev mode, the card of the extension in the Dev UI has a *Mutants* page. It lists the mutants that the application
+has now, each with the result of the last run of the tests that wrote the report, such as `mvn test` or continuous
+testing with `quarkus.mutation-testing.enabled=true`. A mutant that no run tried yet has no result.
+
+The results are the ones of that run, so they can be older than the code: the page says when the run ended. It reads
+the report again when it is opened and with *Refresh*.
+
 == Choosing what is mutated
 
 All three kinds of annotation are mutated in every class of the application. A kind can be switched off, and the
