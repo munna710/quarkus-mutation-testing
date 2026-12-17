@@ -70,6 +70,12 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
     public static final String NON_REPEATABLE_TESTS_FILE = "non-repeatable-tests.txt";
 
     /**
+     * When set, only the mutant with this {@link Mutant#name()} is tried, and the results of the other
+     * mutants in the report are left as they were.
+     */
+    public static final String ONLY_MUTANT_PROPERTY = "io.quarkiverse.mutationtesting.only-mutant";
+
+    /**
      * When the first test class of the run in progress started, as {@link System#nanoTime()} gives it, for
      * the time budget of the run.
      */
@@ -131,7 +137,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         Class<?> testClass = context.getRequiredTestClass();
         MutationRun run = AnnotationSupport.findAnnotation(testClass, MutationRun.class).orElseThrow();
         Thresholds thresholds = new Thresholds(run.failUnder(), run.failOnUncovered());
-        if (thresholds.areSet()) {
+        if (thresholds.areSet() && System.getProperty(ONLY_MUTANT_PROPERTY) == null) {
             context.getRoot().getStore(THRESHOLDS).computeIfAbsent(THRESHOLDS,
                     key -> (AutoCloseable) () -> failWhenTheResultIsBelow(thresholds, Path.of(run.report())));
         }
@@ -147,6 +153,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         private final Path coverageFile;
         private final RunLimit limit;
         private final long runStarted;
+        private final String onlyMutant;
         private final List<Entry> mutants;
         private final Set<String> failedBeforeTheMutants = ConcurrentHashMap.newKeySet();
         private final Set<String> failedAfterTheMutants = ConcurrentHashMap.newKeySet();
@@ -162,6 +169,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             this.reportFile = reportFile;
             this.limit = limit;
             this.runStarted = runStarted();
+            this.onlyMutant = System.getProperty(ONLY_MUTANT_PROPERTY);
             this.mutants = mutantsOfTheApplication(testClass);
             this.coverageFile = coverageFile(reportFile);
         }
@@ -212,7 +220,8 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
          * the time that the run took so far is looked at.
          */
         private void leaveOutTheMutantsThatAreOverTheTimeBudget() {
-            if (reached.isEmpty() || !limit.isOver((System.nanoTime() - runStarted) / 1_000_000)) {
+            if (onlyMutant != null || reached.isEmpty()
+                    || !limit.isOver((System.nanoTime() - runStarted) / 1_000_000)) {
                 return;
             }
             notRun.addAll(reached);
@@ -245,14 +254,20 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             }
             List<Mutant> reachedByTheTests = new ArrayList<>();
             for (Entry entry : mutants) {
-                if (entry.status() != Status.NOT_SWITCHED && testsReaching.containsKey(entry.mutant().method())
+                if (entry.status() != Status.NOT_SWITCHED
+                        && (onlyMutant == null || onlyMutant.equals(entry.mutant().name()))
+                        && testsReaching.containsKey(entry.mutant().method())
                         && !killed.contains(entry.mutant())) {
                     reachedByTheTests.add(entry.mutant());
                 }
             }
-            reached = new ArrayDeque<>(limit.within(reachedByTheTests, tried));
-            reachedByTheTests.removeAll(reached);
-            notRun.addAll(reachedByTheTests);
+            if (onlyMutant != null) {
+                reached = new ArrayDeque<>(reachedByTheTests);
+            } else {
+                reached = new ArrayDeque<>(limit.within(reachedByTheTests, tried));
+                reachedByTheTests.removeAll(reached);
+                notRun.addAll(reachedByTheTests);
+            }
             if (reached.isEmpty()) {
                 report();
             }
@@ -279,9 +294,15 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             Path nonRepeatableFile = reportFile.resolveSibling(NON_REPEATABLE_TESTS_FILE);
             synchronized (MutantInvocations.class) {
                 boolean firstClassOfTheRun = !reportFile.toString().equals(System.getProperty(REPORT_PROPERTY));
-                MutationReport report = firstClassOfTheRun || !Files.exists(reportFile)
-                        ? MutationReport.of(mutants)
-                        : MutationReport.of(read(reportFile));
+                MutationReport report;
+                if (!firstClassOfTheRun && Files.exists(reportFile)) {
+                    report = MutationReport.of(read(reportFile));
+                } else if (onlyMutant != null) {
+                    report = reportForOneMutant(mutants, Files.exists(reportFile) ? read(reportFile) : List.of(),
+                            onlyMutant);
+                } else {
+                    report = MutationReport.of(mutants);
+                }
                 for (Map.Entry<Mutant, Set<String>> failed : failedWithMutant.entrySet()) {
                     Mutant mutant = failed.getKey();
                     report.add(MutationReport.verdict(mutant, testsReaching.getOrDefault(mutant.method(), Set.of()),
@@ -304,6 +325,25 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                 }
                 System.setProperty(REPORT_PROPERTY, reportFile.toString());
             }
+        }
+
+        private static MutationReport reportForOneMutant(List<Entry> mutants, List<Entry> previous, String onlyMutant) {
+            Map<Mutant, Entry> known = new HashMap<>();
+            for (Entry entry : previous) {
+                known.put(entry.mutant(), entry);
+            }
+            List<Entry> entries = new ArrayList<>();
+            for (Entry entry : mutants) {
+                if (onlyMutant.equals(entry.mutant().name())) {
+                    entries.add(entry);
+                } else {
+                    Entry kept = known.get(entry.mutant());
+                    if (kept != null) {
+                        entries.add(kept);
+                    }
+                }
+            }
+            return MutationReport.of(entries);
         }
 
         private final class Repetition implements BeforeClassTemplateInvocationCallback,

@@ -12,4 +12,10 @@ public class GreetingResource {
     public String greet(@QueryParam("name") @NotBlank String name) {
         return "Hello " + name;
     }
+
+    @GET
+    @Path("/farewell")
+    public String farewell(@QueryParam("name") @NotBlank String name) {
+        return "Bye " + name;
+    }
 }

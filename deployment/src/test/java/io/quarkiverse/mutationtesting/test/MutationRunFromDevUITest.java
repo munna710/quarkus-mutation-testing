@@ -17,9 +17,11 @@ import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.asset.StringAsset;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import io.quarkiverse.mutationtesting.runtime.MutantInvocations;
 import io.quarkiverse.mutationtesting.test.devmode.GreetingET;
 import io.quarkiverse.mutationtesting.test.devmode.GreetingResource;
 import io.quarkus.devui.tests.DevUIJsonRPCTest;
@@ -45,30 +47,78 @@ public class MutationRunFromDevUITest extends DevUIJsonRPCTest {
         super("quarkus-mutation-testing");
     }
 
+    @BeforeEach
+    void clearPreviousReport() throws IOException {
+        try (Stream<Path> files = Files.walk(REPORTS)) {
+            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+                if (!file.equals(REPORTS)) {
+                    Files.delete(file);
+                }
+            }
+        }
+    }
+
     @Test
     public void theTestsRunWithTheMutantsAlthoughThePropertyIsNotSet() throws Exception {
-        assertThat(mutants()).singleElement().satisfies(mutant -> assertThat(mutant.get("result")).isNull());
+        assertThat(mutants()).hasSize(2).allSatisfy(mutant -> assertThat(mutant.get("result")).isNull());
 
-        startTheRun();
+        startTheRun("runMutants", Map.of());
 
-        await().atMost(LONGER_THAN_THE_RUN).untilAsserted(() -> assertThat(mutants()).singleElement().satisfies(mutant -> {
-            assertThat(mutant.get("methodName")).isEqualTo("greet");
-            assertThat(mutant.get("result")).isEqualTo("KILLED");
-            assertThat((String) mutant.get("detail")).endsWith("GreetingET#aBlankNameIsRejected()");
-        }));
+        await().atMost(LONGER_THAN_THE_RUN).untilAsserted(() -> {
+            List<Map<String, Object>> current = mutants();
+            assertThat(mutant(current, "greet")).satisfies(mutant -> {
+                assertThat(mutant.get("result")).isEqualTo("KILLED");
+                assertThat((String) mutant.get("detail")).endsWith("GreetingET#aBlankNameIsRejected()");
+            });
+            assertThat(mutant(current, "farewell"))
+                    .satisfies(mutant -> assertThat(mutant.get("result")).isEqualTo("NO_COVERAGE"));
+        });
         await().atMost(LONGER_THAN_THE_RUN).untilAsserted(() -> assertThat(System.getProperty(ENABLED)).isNull());
+    }
+
+    @Test
+    public void oneMutantCanBeRunOnItsOwn() throws Exception {
+        List<Map<String, Object>> before = mutants();
+        assertThat(before).hasSize(2).allSatisfy(mutant -> assertThat(mutant.get("result")).isNull());
+        String greet = (String) mutant(before, "greet").get("name");
+
+        startTheRun("runMutant", Map.of("mutant", greet));
+
+        await().atMost(LONGER_THAN_THE_RUN).untilAsserted(() -> {
+            List<Map<String, Object>> current = mutants();
+            assertThat(mutant(current, "greet")).satisfies(mutant -> {
+                assertThat(mutant.get("result")).isEqualTo("KILLED");
+                assertThat((String) mutant.get("detail")).endsWith("GreetingET#aBlankNameIsRejected()");
+            });
+            assertThat(mutant(current, "farewell")).satisfies(mutant -> assertThat(mutant.get("result")).isNull());
+        });
+        await().atMost(LONGER_THAN_THE_RUN).untilAsserted(() -> {
+            assertThat(System.getProperty(ENABLED)).isNull();
+            assertThat(System.getProperty(MutantInvocations.ONLY_MUTANT_PROPERTY)).isNull();
+        });
     }
 
     /**
      * The answer comes when the run is over, which can be after this class stops waiting for it. What the
      * run did is seen in the report.
      */
-    private void startTheRun() throws Exception {
+    private void startTheRun(String method, Map<String, Object> params) throws Exception {
         try {
-            executeJsonRPCMethod(Map.class, "runMutants");
+            if (params.isEmpty()) {
+                executeJsonRPCMethod(Map.class, method);
+            } else {
+                executeJsonRPCMethod(Map.class, method, params);
+            }
         } catch (RuntimeException stillRunning) {
             assertThat(stillRunning).hasMessageContaining("message not returned");
         }
+    }
+
+    private static Map<String, Object> mutant(List<Map<String, Object>> mutants, String methodName) {
+        return mutants.stream()
+                .filter(m -> methodName.equals(m.get("methodName")))
+                .findFirst()
+                .orElseThrow();
     }
 
     @AfterAll

@@ -24,11 +24,12 @@ import io.quarkiverse.mutationtesting.runtime.Switchability;
 public record LastRun(String writtenAt, List<MutantResult> mutants) {
 
     /**
+     * @param name the name of the mutant, as {@link Mutant#name()} gives it
      * @param result the name of the {@link Status} of the mutant, or {@code null} when no run tried it yet
      * @param detail the test that killed the mutant, the tests or test classes that the result is about, or
      *        why the mutant cannot be switched
      */
-    public record MutantResult(String className, String methodName, String methodDescriptor, String annotation,
+    public record MutantResult(String name, String className, String methodName, String methodDescriptor, String annotation,
             int parameterIndex, String result, String detail) {
     }
 
@@ -70,7 +71,7 @@ public record LastRun(String writtenAt, List<MutantResult> mutants) {
                 result = entry.status().name();
                 detail = entry.detail();
             }
-            results.add(new MutantResult(mutant.className(), mutant.methodName(), mutant.methodDescriptor(),
+            results.add(new MutantResult(mutant.name(), mutant.className(), mutant.methodName(), mutant.methodDescriptor(),
                     mutant.annotation(), mutant.parameterIndex(), result, detail));
         }
         return new LastRun(writtenAt, results);

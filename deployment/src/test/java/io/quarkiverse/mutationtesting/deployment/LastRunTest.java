@@ -37,11 +37,11 @@ class LastRunTest {
 
         assertThat(lastRun.writtenAt()).isNull();
         assertThat(lastRun.mutants()).containsExactly(
-                new MutantResult(SERVICE, "cancel", "()V", TRANSACTIONAL, ActiveMutant.ON_METHOD, null, ""),
-                new MutantResult(SERVICE, "save", "(Ljava/lang/String;)V", "jakarta.validation.constraints.NotBlank",
-                        0, null, ""),
-                new MutantResult(SERVICE, "find", "()V", TRANSACTIONAL, ActiveMutant.ON_METHOD, "NOT_SWITCHED",
-                        Switchability.OVERLOADED_METHOD.reason()));
+                new MutantResult(CANCEL.name(), SERVICE, "cancel", "()V", TRANSACTIONAL, ActiveMutant.ON_METHOD, null, ""),
+                new MutantResult(SAVE.name(), SERVICE, "save", "(Ljava/lang/String;)V",
+                        "jakarta.validation.constraints.NotBlank", 0, null, ""),
+                new MutantResult(FIND.name(), SERVICE, "find", "()V", TRANSACTIONAL, ActiveMutant.ON_METHOD,
+                        "NOT_SWITCHED", Switchability.OVERLOADED_METHOD.reason()));
     }
 
     @Test
