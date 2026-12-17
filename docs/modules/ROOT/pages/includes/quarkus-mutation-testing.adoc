@@ -32,6 +32,120 @@ endif::add-copy-button-to-env-var[]
 |boolean
 |`+++false+++`
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-mutators-security]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-mutators-security[`+++quarkus.mutation-testing.mutators.security+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.mutators.security+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether `@RolesAllowed`, `@DenyAll`, `@Authenticated` and `@PermissionsAllowed` are mutated.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_MUTATORS_SECURITY+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_MUTATORS_SECURITY+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++true+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-mutators-transaction]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-mutators-transaction[`+++quarkus.mutation-testing.mutators.transaction+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.mutators.transaction+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether `@Transactional` is mutated.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_MUTATORS_TRANSACTION+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_MUTATORS_TRANSACTION+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++true+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-mutators-validation]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-mutators-validation[`+++quarkus.mutation-testing.mutators.validation+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.mutators.validation+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether `@Valid` and the constraints of Jakarta Validation are mutated.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_MUTATORS_VALIDATION+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_MUTATORS_VALIDATION+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++true+++`
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-include-classes]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-include-classes[`+++quarkus.mutation-testing.include-classes+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.include-classes+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The classes whose annotations are mutated. Every class of the application is, when this is not set.
+
+An element value can be:
+
+ * a fully qualified class name, i.e. `org.acme.OrderService`
+ * a simple class name, i.e. `OrderService`
+ * a package name with suffix `.++*++`, i.e. `org.acme.++*++`, for the classes of that package
+ * a package name with suffix `.++**++`, i.e. `org.acme.++**++`, for the classes of that package and of the packages below it
+
+A class that is named brings the classes nested in it.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_INCLUDE_CLASSES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_INCLUDE_CLASSES+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-exclude-classes]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-exclude-classes[`+++quarkus.mutation-testing.exclude-classes+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.exclude-classes+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The classes whose annotations are not mutated, written as for `include-classes`. A class that matches both is not mutated.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_EXCLUDE_CLASSES+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_EXCLUDE_CLASSES+++`
+endif::add-copy-button-to-env-var[]
+--
+|list of string
+|
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]

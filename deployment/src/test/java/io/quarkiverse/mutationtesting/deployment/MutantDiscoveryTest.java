@@ -3,6 +3,7 @@ package io.quarkiverse.mutationtesting.deployment;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 
 import org.jboss.jandex.Index;
@@ -23,14 +24,63 @@ class MutantDiscoveryTest {
 
     private static final String PACKAGE = "io.quarkiverse.mutationtesting.test.discovery.";
 
+    private static Index index;
+
     private static Map<Mutant, Switchability> mutants;
 
     @BeforeAll
     static void indexTheClasses() throws IOException {
-        mutants = MutantDiscovery.mutants(Index.of(OrderService.class, SecuredResource.class,
+        index = Index.of(OrderService.class, SecuredResource.class,
                 TransactionalService.class, TransactionalService.Plain.class, Constraints.class,
                 Constraints.Declared.class, Constraints.Base.class, OrderServiceTest.class,
-                OrderServiceTest.Fixture.class));
+                OrderServiceTest.Fixture.class);
+        mutants = MutantDiscovery.mutants(index, MutantSelection.everything());
+    }
+
+    @Test
+    void aKindOfAnnotationThatIsSwitchedOffIsNotMutated() {
+        String cancel = "cancel:jakarta.annotation.security.RolesAllowed";
+        String find = "find:io.quarkus.security.Authenticated";
+        String save = "save:jakarta.transaction.Transactional";
+        String name = "save:jakarta.validation.constraints.NotBlank@0";
+        String order = "save:jakarta.validation.Valid@1";
+
+        assertThat(mutantsOfOrderService(false, true, true)).containsExactly(save, name, order);
+        assertThat(mutantsOfOrderService(true, false, true)).containsExactly(cancel, find, name, order);
+        assertThat(mutantsOfOrderService(true, true, false)).containsExactly(cancel, find, save);
+    }
+
+    private static List<String> mutantsOfOrderService(boolean security, boolean transaction, boolean validation) {
+        String orderService = PACKAGE + "OrderService#";
+        return MutantDiscovery
+                .mutants(index, new MutantSelection(security, transaction, validation, List.of(), List.of())).keySet()
+                .stream().map(Mutant::name).filter(name -> name.startsWith(orderService))
+                .map(name -> name.substring(orderService.length())).toList();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = ';', value = {
+            "OrderService; ; OrderService",
+            "io.quarkiverse.mutationtesting.test.discovery.OrderService; ; OrderService",
+            "TransactionalService; ; TransactionalService, TransactionalService$Plain",
+            "TransactionalService$Plain; ; TransactionalService$Plain",
+            "OrderService, SecuredResource; ; OrderService, SecuredResource",
+            "io.quarkiverse.mutationtesting.test.discovery.*; Constraints, TransactionalService; OrderService, SecuredResource",
+            "io.quarkiverse.mutationtesting.**; io.quarkiverse.mutationtesting.test.discovery.*; ",
+            "io.quarkiverse.mutationtesting.test.*; ; ",
+            "io.quarkiverse.mutation.**; ; ",
+            "; SecuredResource, Constraints$Base; Constraints, Constraints$Declared, OrderService, TransactionalService, "
+                    + "TransactionalService$Plain" })
+    void theClassesToMutateAreChosenByNameOrByPackage(String include, String exclude, String mutated) {
+        MutantSelection selection = new MutantSelection(true, true, true, elements(include), elements(exclude));
+
+        assertThat(MutantDiscovery.mutants(index, selection).keySet().stream().map(Mutant::className).distinct()
+                .map(name -> name.substring(PACKAGE.length())))
+                .containsExactlyElementsOf(elements(mutated));
+    }
+
+    private static List<String> elements(String list) {
+        return list == null ? List.of() : List.of(list.split(", "));
     }
 
     @Test

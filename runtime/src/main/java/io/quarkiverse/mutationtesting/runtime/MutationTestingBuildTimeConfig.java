@@ -1,5 +1,6 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.util.List;
 import java.util.Optional;
 
 import io.quarkus.runtime.annotations.ConfigPhase;
@@ -27,6 +28,54 @@ public interface MutationTestingBuildTimeConfig {
      */
     @WithDefault("false")
     boolean enabled();
+
+    /**
+     * The kinds of annotation that are mutated.
+     */
+    Mutators mutators();
+
+    /**
+     * The classes whose annotations are mutated. Every class of the application is, when this is not set.
+     * <p>
+     * An element value can be:
+     * <ul>
+     * <li>a fully qualified class name, i.e. {@code org.acme.OrderService}</li>
+     * <li>a simple class name, i.e. {@code OrderService}</li>
+     * <li>a package name with suffix {@code .*}, i.e. {@code org.acme.*}, for the classes of that package</li>
+     * <li>a package name with suffix {@code .**}, i.e. {@code org.acme.**}, for the classes of that package and
+     * of the packages below it</li>
+     * </ul>
+     * A class that is named brings the classes nested in it.
+     */
+    Optional<List<String>> includeClasses();
+
+    /**
+     * The classes whose annotations are not mutated, written as for {@code include-classes}. A class that
+     * matches both is not mutated.
+     */
+    Optional<List<String>> excludeClasses();
+
+    interface Mutators {
+
+        /**
+         * Whether {@code @RolesAllowed}, {@code @DenyAll}, {@code @Authenticated} and
+         * {@code @PermissionsAllowed} are mutated.
+         */
+        @WithDefault("true")
+        boolean security();
+
+        /**
+         * Whether {@code @Transactional} is mutated.
+         */
+        @WithDefault("true")
+        boolean transaction();
+
+        /**
+         * Whether {@code @Valid} and the constraints of Jakarta Validation are mutated.
+         */
+        @WithDefault("true")
+        boolean validation();
+    }
 
     /**
      * The annotation mutant to apply during augmentation, written as

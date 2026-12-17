@@ -71,17 +71,17 @@ final class MutantDiscovery {
     }
 
     /**
-     * The mutants of the application classes, in a stable order. Test classes are not mutated.
+     * The selected mutants of the application classes, in a stable order. Test classes are not mutated.
      */
-    static Map<Mutant, Switchability> mutants(IndexView index) {
+    static Map<Mutant, Switchability> mutants(IndexView index, MutantSelection selection) {
         List<Mutant> found = new ArrayList<>();
         for (ClassInfo declaring : index.getKnownClasses()) {
-            if (isPartOfATestClass(index, declaring)) {
+            if (isPartOfATestClass(index, declaring) || !selection.selects(declaring.name().toString())) {
                 continue;
             }
             for (MethodInfo method : declaring.methods()) {
                 for (AnnotationInstance annotation : method.annotations()) {
-                    if (annotation.runtimeVisible() && isMutated(annotation.name())) {
+                    if (annotation.runtimeVisible() && isMutated(annotation.name(), selection)) {
                         addMutant(found, method, annotation);
                     }
                 }
@@ -128,9 +128,10 @@ final class MutantDiscovery {
                 annotation.name().toString(), parameterIndex));
     }
 
-    private static boolean isMutated(DotName annotation) {
-        return SECURITY_ON_METHOD.contains(annotation) || DotNames.TRANSACTIONAL.equals(annotation)
-                || DotNames.VALID.equals(annotation) || isConstraint(annotation);
+    private static boolean isMutated(DotName annotation, MutantSelection selection) {
+        return selection.security() && SECURITY_ON_METHOD.contains(annotation)
+                || selection.transaction() && DotNames.TRANSACTIONAL.equals(annotation)
+                || selection.validation() && (DotNames.VALID.equals(annotation) || isConstraint(annotation));
     }
 
     private static boolean isConstraint(DotName annotation) {
