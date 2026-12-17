@@ -37,7 +37,10 @@ import java.util.stream.Stream;
  * the right test class runs.
  * <p>
  * Usage: java AnnotationMutationRunner.java MODULE_DIR [--mode=maven|dev] [--select=all|affected|sibling]
- * [--sample=N] [--port=N] [--csv=FILE] [MAVEN_ARGS...]
+ * [--include=REGEX] [--sample=N] [--port=N] [--csv=FILE] [MAVEN_ARGS...]
+ * <p>
+ * {@code --include} keeps only the mutants whose label matches, for example the classes changed in
+ * a pull request.
  */
 public class AnnotationMutationRunner {
 
@@ -90,6 +93,7 @@ public class AnnotationMutationRunner {
         String select = "all";
         int sample = 0;
         int port = 18080;
+        Pattern include = null;
         Path csv = null;
         List<String> mavenArgs = new ArrayList<>();
         for (int i = 1; i < args.length; i++) {
@@ -102,6 +106,8 @@ public class AnnotationMutationRunner {
                 sample = Integer.parseInt(arg.substring(9));
             } else if (arg.startsWith("--port=")) {
                 port = Integer.parseInt(arg.substring(7));
+            } else if (arg.startsWith("--include=")) {
+                include = Pattern.compile(arg.substring(10));
             } else if (arg.startsWith("--csv=")) {
                 csv = Path.of(arg.substring(6)).toAbsolutePath();
             } else {
@@ -109,7 +115,12 @@ public class AnnotationMutationRunner {
             }
         }
 
-        List<Target> targets = sample(scan(classes), sample);
+        List<Target> scanned = scan(classes);
+        if (include != null) {
+            Pattern only = include;
+            scanned = scanned.stream().filter(t -> only.matcher(t.label()).find()).toList();
+        }
+        List<Target> targets = sample(scanned, sample);
         System.out.println("Mode: " + mode + ", test selection: " + select + ", annotation targets: " + targets.size());
 
         Result reference = null;
