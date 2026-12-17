@@ -30,10 +30,15 @@ only works for what ArC reads from its own annotation store:
 ```
 mvn install -DskipTests
 cd integration-tests && mvn test && cd ..
-java spike/AnnotationMutationRunner.java integration-tests
+java spike/AnnotationMutationRunner.java integration-tests --mode=dev
 ```
 
 The runner expects a module whose tests pass and that has been compiled into `target/classes`. It needs JDK 25.
+
+`--mode=dev` starts `mvn quarkus:dev` once and runs every mutant inside that JVM, through the Dev MCP endpoint.
+`--mode=maven` (the default) starts `mvn surefire:test` for every mutant. A mutant is reported as `KILLED`, `SURVIVED`
+or `ERROR`. `ERROR` means the tests could not run, for example because the application did not start, and is tried
+once more before it is reported.
 
 ## Results so far
 
@@ -48,12 +53,31 @@ In `security-jwt-quickstart`, removing `@RolesAllowed({"User", "Admin"})` from `
 test. The tests call it with valid tokens (200) or invalid tokens (401, produced by authentication, not by the
 annotation). No test calls it without a token or with another role.
 
+## Time per mutant
+
+Starting Maven for every mutant costs about as much as a normal run of the tests, 8 to 17 seconds per mutant on the
+applications measured. Inside one dev mode JVM a mutant costs 5% to 10% of a normal run, which is 0.5 to 1.5 seconds
+when only the test class of the mutated resource runs. Applying one mutant per class at the same time brought 500
+mutants down to 18 seconds on a generated application.
+
+Dev mode augments and starts the test application again for every test run, also when no class changed, so that cost
+is not tied to the mutant. `--mode=switch` starts the application once with `mvn surefire:test` and switches each
+mutant on at run time through the extension of this repository. It only handles `@RolesAllowed` on a method for now.
+A mutant then costs about 50 milliseconds, and 200 mutants added 10% to 35% to a normal test run of an application
+with 900 tests.
+
+The applications were generated for the measurement, see
+[spike/hot-jvm-measurements.md](spike/hot-jvm-measurements.md) for the method, the numbers, the comparison with PIT
+and what they do not show.
+
 ## Limitations
 
 - Only method and parameter annotations are scanned, not constraints on fields.
-- Every mutant runs the whole test suite, and the time includes the Maven start. There is no test selection.
+- There is no real test selection. Every mutant runs the whole test suite, unless `--select=sibling` is used, which
+  relies on a naming convention.
+- `--mode=dev` depends on the Dev MCP tools of dev mode and was only tried with Quarkus 4.0.2.
 - Equivalent mutants are not handled.
-- Tested on a handful of targets, not on large projects.
+- Tested on two quickstarts and on generated applications, not on large real projects.
 - The spike uses the JDK ClassFile API. Quarkus code should use `io.smallrye.classfile` instead.
 
 ## License
