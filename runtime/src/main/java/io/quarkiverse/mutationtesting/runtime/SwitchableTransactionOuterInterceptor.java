@@ -23,6 +23,7 @@ public class SwitchableTransactionOuterInterceptor {
 
     @AroundInvoke
     public Object intercept(InvocationContext context) throws Exception {
+        MutantCoverage.reached(context.getMethod().getDeclaringClass().getName(), context.getMethod().getName());
         if (!SwitchableTransaction.isRemovedFrom(context)) {
             return context.proceed();
         }

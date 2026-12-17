@@ -24,6 +24,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -94,6 +96,8 @@ public class AnnotationMutationRunner {
 
     private static final String ACTIVE_MUTANT_PROPERTY = "io.quarkiverse.mutationtesting.active-mutant";
 
+    private static final String COVERAGE_FILE_VARIABLE = "QUARKUS_MUTATION_TESTING_COVERAGE_FILE";
+
     private static final Pattern SUREFIRE_CLASS = Pattern.compile(
             "Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+), Time elapsed: ([\\d.]+) s.* -- in (\\S+)");
 
@@ -103,6 +107,7 @@ public class AnnotationMutationRunner {
     enum Status {
         KILLED,
         SURVIVED,
+        NO_COVERAGE,
         ERROR
     }
 
@@ -170,7 +175,8 @@ public class AnnotationMutationRunner {
             scanned = scanned.stream().filter(t -> only.matcher(t.label()).find()).toList();
         }
         List<Target> targets = sample(scanned, sample);
-        System.out.println("Mode: " + mode + ", test selection: " + select + ", annotation targets: " + targets.size());
+        System.out.println("Mode: " + mode + ", test selection: " + (mode.equals("switch") ? "coverage" : select)
+                + ", annotation targets: " + targets.size());
         if (mode.equals("switch")) {
             runSwitched(module, classes, targets, mavenArgs, csv);
             return;
@@ -235,96 +241,95 @@ public class AnnotationMutationRunner {
     }
 
     /**
-     * Runs the mutants that can be switched at run time in one {@code mvn surefire:test}. For every mutant
-     * a subclass of the test class named after the mutated class is written to the test classes. The
-     * subclass inherits the tests, switches the mutant on before them and off after them, so the mutant
-     * is killed when a test of the subclass fails. A subclass whose tests all end in error says nothing
-     * about the mutant and is reported as {@link Status#ERROR}. The generated classes are deleted afterwards.
+     * Runs the mutants that can be switched at run time in one {@code mvn surefire:test}. The run of the
+     * tests without mutants also records which test classes reach each annotated method. For every mutant
+     * and every test class that reaches its method, a subclass of the test class is written to the test
+     * classes. The subclass inherits the tests, switches the mutant on before them and off after them, so
+     * the mutant is killed when a test of one of its subclasses fails. A mutant that no test reaches is
+     * reported as {@link Status#NO_COVERAGE} without running anything. A mutant whose subclasses all end
+     * in error says nothing and is reported as {@link Status#ERROR}. The generated classes are deleted
+     * afterwards.
      */
     private static void runSwitched(Path module, Path classes, List<Target> targets, List<String> mavenArgs, Path csv)
             throws Exception {
         Path testClasses = module.resolve("target/test-classes");
+        Path coverageFile = module.resolve("target/mutation-coverage.txt").toAbsolutePath();
+        Files.deleteIfExists(coverageFile);
         long referenceStart = System.currentTimeMillis();
-        Result reference = new MavenExecutor(module, mavenArgs).run(null);
+        Result reference = new MavenExecutor(module, mavenArgs, Map.of(COVERAGE_FILE_VARIABLE, coverageFile.toString()))
+                .run(null);
         long referenceMillis = System.currentTimeMillis() - referenceStart;
         if (reference.status != Status.SURVIVED) {
             System.out.println("The tests do not pass without mutants: " + reference.failing);
             System.exit(2);
         }
+        Map<String, Set<String>> testsReaching = testsReaching(coverageFile, testClasses);
 
-        Map<String, Target> mutantClasses = new LinkedHashMap<>();
+        Map<Target, List<String>> mutantClasses = new LinkedHashMap<>();
         List<Path> generated = new ArrayList<>();
         int skipped = 0;
+        int count = 0;
         try {
             for (Target target : targets) {
-                String mutated = classes.relativize(target.classFile).toString().replace(".class", "").replace('/', '.');
-                String testClass = mutated.replaceAll("Resource$", "") + "Test";
-                if (!canBeSwitched(target)
-                        || !Files.exists(testClasses.resolve(testClass.replace('.', '/') + ".class"))) {
+                if (!canBeSwitched(target)) {
                     skipped++;
                     continue;
                 }
-                int dot = testClass.lastIndexOf('.');
-                String name = testClass.substring(0, dot + 1)
-                        + String.format("Mutant%04d", mutantClasses.size()) + testClass.substring(dot + 1);
+                String mutated = classes.relativize(target.classFile).toString().replace(".class", "").replace('/', '.');
                 String mutant = mutated + "#" + target.methodName + ":"
                         + target.annotation.substring(1, target.annotation.length() - 1).replace('/', '.')
                         + (target.parameterIndex < 0 ? "" : "@" + target.parameterIndex);
-                Path file = testClasses.resolve(name.replace('.', '/') + ".class");
-                Files.write(file, mutantTestClass(name, testClass, mutant));
-                generated.add(file);
-                mutantClasses.put(name, target);
+                List<String> names = new ArrayList<>();
+                for (String testClass : testsReaching.getOrDefault(mutated + "#" + target.methodName, Set.of())) {
+                    int dot = testClass.lastIndexOf('.');
+                    String name = testClass.substring(0, dot + 1) + String.format("Mutant%05d", count++)
+                            + testClass.substring(dot + 1);
+                    Path file = testClasses.resolve(name.replace('.', '/') + ".class");
+                    Files.write(file, mutantTestClass(name, testClass, mutant));
+                    generated.add(file);
+                    names.add(name);
+                }
+                mutantClasses.put(target, names);
             }
-            System.out.println("Mutants that can be switched: " + mutantClasses.size() + ", left out: " + skipped);
+            System.out.println("Mutants that can be switched: " + mutantClasses.size() + ", left out: " + skipped
+                    + ", test classes to run: " + count);
 
-            List<String> command = new ArrayList<>(
-                    List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false", "-Dtest=Mutant*Test"));
-            command.addAll(mavenArgs);
             Map<String, Result> results = new LinkedHashMap<>();
             Map<String, Long> times = new LinkedHashMap<>();
             Map<String, List<String>> failing = new LinkedHashMap<>();
             long start = System.currentTimeMillis();
-            Process process = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true).start();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    Matcher perClass = SUREFIRE_CLASS.matcher(line);
-                    if (perClass.find()) {
-                        int tests = Integer.parseInt(perClass.group(1));
-                        int failures = Integer.parseInt(perClass.group(2));
-                        int errors = Integer.parseInt(perClass.group(3));
-                        String name = perClass.group(6);
-                        Status status = tests == 0 || errors == tests ? Status.ERROR
-                                : failures + errors > 0 ? Status.KILLED : Status.SURVIVED;
-                        results.put(name, new Result(status, tests, failing.getOrDefault(name, List.of())));
-                        times.put(name, Math.round(Double.parseDouble(perClass.group(5)) * 1000));
-                        continue;
-                    }
-                    int marker = line.indexOf(" <<< ");
-                    int elapsed = line.indexOf(" -- Time elapsed");
-                    if (marker > 0 && elapsed > 0 && line.startsWith("[ERROR] ")) {
-                        String test = line.substring("[ERROR] ".length(), elapsed);
-                        int method = test.lastIndexOf('.');
-                        failing.computeIfAbsent(test.substring(0, method), k -> new ArrayList<>())
-                                .add(test.substring(method + 1));
-                    }
-                }
+            if (count > 0) {
+                runMutantClasses(module, mavenArgs, results, times, failing);
             }
-            process.waitFor();
             long wall = System.currentTimeMillis() - start;
 
             List<Outcome> outcomes = new ArrayList<>();
             long inTests = 0;
-            for (Map.Entry<String, Target> entry : mutantClasses.entrySet()) {
-                Result result = results.get(entry.getKey());
-                if (result == null) {
-                    result = new Result(Status.ERROR, 0, List.of());
-                } else {
-                    result = new Result(result.status, result.testsRun, failing.getOrDefault(entry.getKey(), List.of()));
+            for (Map.Entry<Target, List<String>> entry : mutantClasses.entrySet()) {
+                List<String> names = entry.getValue();
+                if (names.isEmpty()) {
+                    outcomes.add(new Outcome(entry.getKey(), new Result(Status.NO_COVERAGE, 0, List.of()), 0));
+                    continue;
                 }
-                long millis = times.getOrDefault(entry.getKey(), 0L);
+                long millis = 0;
+                int testsRun = 0;
+                boolean killed = false;
+                boolean survived = false;
+                List<String> killedBy = new ArrayList<>();
+                for (String name : names) {
+                    Result result = results.get(name);
+                    millis += times.getOrDefault(name, 0L);
+                    if (result == null) {
+                        continue;
+                    }
+                    testsRun += result.testsRun;
+                    killed |= result.status == Status.KILLED;
+                    survived |= result.status == Status.SURVIVED;
+                    killedBy.addAll(failing.getOrDefault(name, List.of()));
+                }
                 inTests += millis;
-                outcomes.add(new Outcome(entry.getValue(), result, millis));
+                Status status = killed ? Status.KILLED : survived ? Status.SURVIVED : Status.ERROR;
+                outcomes.add(new Outcome(entry.getKey(), new Result(status, testsRun, killedBy), millis));
             }
             report(outcomes, inTests, wall - inTests, csv);
             compare(outcomes, wall, reference.testsRun, referenceMillis);
@@ -333,6 +338,67 @@ public class AnnotationMutationRunner {
                 Files.deleteIfExists(file);
             }
         }
+    }
+
+    /**
+     * Reads the coverage that the extension recorded: for every {@code <class>#<method>}, the test classes
+     * that reached it. A test of a nested class counts for the class that encloses it, and a test class
+     * that is not in the test classes of the module is left out.
+     */
+    private static Map<String, Set<String>> testsReaching(Path coverageFile, Path testClasses) throws IOException {
+        Map<String, Set<String>> testsReaching = new LinkedHashMap<>();
+        if (!Files.exists(coverageFile)) {
+            return testsReaching;
+        }
+        for (String line : Files.readAllLines(coverageFile)) {
+            int tab = line.indexOf('\t');
+            if (tab < 0) {
+                continue;
+            }
+            String testClass = line.substring(0, tab);
+            int nested = testClass.indexOf('$');
+            if (nested > 0) {
+                testClass = testClass.substring(0, nested);
+            }
+            if (Files.exists(testClasses.resolve(testClass.replace('.', '/') + ".class"))) {
+                testsReaching.computeIfAbsent(line.substring(tab + 1), k -> new TreeSet<>()).add(testClass);
+            }
+        }
+        return testsReaching;
+    }
+
+    private static void runMutantClasses(Path module, List<String> mavenArgs, Map<String, Result> results,
+            Map<String, Long> times, Map<String, List<String>> failing) throws Exception {
+        List<String> command = new ArrayList<>(
+                List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false", "-Dtest=Mutant*"));
+        command.addAll(mavenArgs);
+        Process process = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true).start();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                Matcher perClass = SUREFIRE_CLASS.matcher(line);
+                if (perClass.find()) {
+                    int tests = Integer.parseInt(perClass.group(1));
+                    int failures = Integer.parseInt(perClass.group(2));
+                    int errors = Integer.parseInt(perClass.group(3));
+                    String name = perClass.group(6);
+                    Status status = tests == 0 || errors == tests ? Status.ERROR
+                            : failures + errors > 0 ? Status.KILLED : Status.SURVIVED;
+                    results.put(name, new Result(status, tests, failing.getOrDefault(name, List.of())));
+                    times.put(name, Math.round(Double.parseDouble(perClass.group(5)) * 1000));
+                    continue;
+                }
+                int marker = line.indexOf(" <<< ");
+                int elapsed = line.indexOf(" -- Time elapsed");
+                if (marker > 0 && elapsed > 0 && line.startsWith("[ERROR] ")) {
+                    String test = line.substring("[ERROR] ".length(), elapsed);
+                    int method = test.lastIndexOf('.');
+                    failing.computeIfAbsent(test.substring(0, method), k -> new ArrayList<>())
+                            .add(test.substring(method + 1));
+                }
+            }
+        }
+        process.waitFor();
     }
 
     /**
@@ -484,19 +550,20 @@ public class AnnotationMutationRunner {
 
     private static void report(List<Outcome> outcomes, long total, long fixedCost, Path csv) throws IOException {
         System.out.println();
-        System.out.printf("%-8s %-60s %8s %6s  %s%n", "STATUS", "MUTANT", "TIME", "TESTS", "KILLED BY");
+        System.out.printf("%-11s %-60s %8s %6s  %s%n", "STATUS", "MUTANT", "TIME", "TESTS", "KILLED BY");
         List<String> lines = new ArrayList<>(List.of("status,mutant,millis,tests_run"));
         for (Outcome o : outcomes) {
-            System.out.printf("%-8s %-60s %6d ms %6d  %s%n", o.result.status, o.target.label(), o.millis, o.result.testsRun,
+            System.out.printf("%-11s %-60s %6d ms %6d  %s%n", o.result.status, o.target.label(), o.millis, o.result.testsRun,
                     String.join(", ", o.result.failing));
             lines.add(o.result.status + "," + o.target.label() + "," + o.millis + "," + o.result.testsRun);
         }
         long[] sorted = outcomes.stream().mapToLong(Outcome::millis).sorted().toArray();
         long median = sorted.length == 0 ? 0 : sorted[sorted.length / 2];
         System.out.printf(
-                "%nMutants: %d, killed: %d, survived: %d, errors: %d%nMutant time: %d s total, %d ms median. Startup and baseline: %d s%n",
+                "%nMutants: %d, killed: %d, survived: %d, no coverage: %d, errors: %d%nMutant time: %d s total, %d ms median. Startup and baseline: %d s%n",
                 outcomes.size(), count(outcomes, Status.KILLED), count(outcomes, Status.SURVIVED),
-                count(outcomes, Status.ERROR), total / 1000, median, fixedCost / 1000);
+                count(outcomes, Status.NO_COVERAGE), count(outcomes, Status.ERROR), total / 1000, median,
+                fixedCost / 1000);
         if (csv != null) {
             Files.write(csv, lines);
         }
@@ -529,9 +596,15 @@ public class AnnotationMutationRunner {
     static final class MavenExecutor implements TestExecutor {
         private final Path module;
         private final List<String> command;
+        private final Map<String, String> environment;
 
         MavenExecutor(Path module, List<String> mavenArgs) {
+            this(module, mavenArgs, Map.of());
+        }
+
+        MavenExecutor(Path module, List<String> mavenArgs, Map<String, String> environment) {
             this.module = module;
+            this.environment = environment;
             this.command = new ArrayList<>(List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false"));
             this.command.addAll(mavenArgs);
         }
@@ -543,7 +616,9 @@ public class AnnotationMutationRunner {
 
         @Override
         public Result run(Target target) throws Exception {
-            Process process = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true).start();
+            ProcessBuilder builder = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true);
+            builder.environment().putAll(environment);
+            Process process = builder.start();
             List<String> failing = new ArrayList<>();
             int tests = -1;
             int failures = 0;

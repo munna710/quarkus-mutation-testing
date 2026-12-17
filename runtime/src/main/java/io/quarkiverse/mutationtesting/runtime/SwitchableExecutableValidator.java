@@ -31,12 +31,14 @@ final class SwitchableExecutableValidator implements ExecutableValidator {
     @Override
     public <T> Set<ConstraintViolation<T>> validateParameters(T object, Method method, Object[] parameterValues,
             Class<?>... groups) {
+        MutantCoverage.reached(method.getDeclaringClass().getName(), method.getName());
         return withoutActiveMutant(original.validateParameters(object, method, parameterValues, groups), method);
     }
 
     @Override
     public <T> Set<ConstraintViolation<T>> validateReturnValue(T object, Method method, Object returnValue,
             Class<?>... groups) {
+        MutantCoverage.reached(method.getDeclaringClass().getName(), method.getName());
         return withoutActiveMutant(original.validateReturnValue(object, method, returnValue, groups), method);
     }
 

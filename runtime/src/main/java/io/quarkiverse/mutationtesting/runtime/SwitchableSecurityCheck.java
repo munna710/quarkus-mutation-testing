@@ -73,6 +73,7 @@ final class SwitchableSecurityCheck implements SecurityCheck {
     }
 
     private SecurityCheck current() {
+        MutantCoverage.reached(className, methodName);
         return ActiveMutant.isAnyOf(className, methodName, SECURITY_ANNOTATIONS) ? checkWithoutAnnotation : original;
     }
 }
