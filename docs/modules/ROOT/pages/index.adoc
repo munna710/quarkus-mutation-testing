@@ -75,7 +75,8 @@ With the property set, every `@QuarkusTest` class is repeated in the same applic
 . once for every mutant in one of those methods,
 . once more without a mutant, to find the tests that do not pass a second time.
 
-A class whose tests reach no mutant runs only once.
+A class whose tests reach no mutant runs only once. A mutant that one test class killed is not tried again with the
+test classes that come after it, because nothing they find out would change its result.
 
 A test that fails while a mutant is active is what the run is looking for, so it is not reported as a failure and it
 does not fail the build. A test that fails without a mutant fails as it always does. The reports of the tests show

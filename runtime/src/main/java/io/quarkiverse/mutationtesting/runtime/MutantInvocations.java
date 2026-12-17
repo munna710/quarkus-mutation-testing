@@ -43,7 +43,8 @@ import io.quarkiverse.mutationtesting.runtime.MutationReport.Status;
 
 /**
  * Repeats a test class marked with {@link MutationRun}: once without a mutant, once for every mutant that
- * the tests of the class reached in that first repetition, and once more without a mutant.
+ * the tests of the class reached in that first repetition and that no earlier class killed, and once more
+ * without a mutant.
  * <p>
  * JUnit asks for a repetition only when the one before it is over, so the mutants are chosen from what the
  * first repetition reached. A test that fails with a mutant is not reported as failed, it is written to
@@ -231,13 +232,25 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                 testsReaching.computeIfAbsent(columns[1], method -> new TreeSet<>())
                         .add(columns.length < 3 ? columns[0] : columns[2]);
             }
+            Set<Mutant> killed = new HashSet<>();
+            Set<Mutant> tried = new HashSet<>();
+            for (Entry entry : foundByTheTestClassesBefore()) {
+                if (entry.status() == Status.KILLED) {
+                    killed.add(entry.mutant());
+                }
+                if (entry.status() == Status.KILLED || entry.status() == Status.SURVIVED
+                        || entry.status() == Status.UNDECIDED) {
+                    tried.add(entry.mutant());
+                }
+            }
             List<Mutant> reachedByTheTests = new ArrayList<>();
             for (Entry entry : mutants) {
-                if (entry.status() != Status.NOT_SWITCHED && testsReaching.containsKey(entry.mutant().method())) {
+                if (entry.status() != Status.NOT_SWITCHED && testsReaching.containsKey(entry.mutant().method())
+                        && !killed.contains(entry.mutant())) {
                     reachedByTheTests.add(entry.mutant());
                 }
             }
-            reached = new ArrayDeque<>(limit.within(reachedByTheTests, triedByTheTestClassesBefore()));
+            reached = new ArrayDeque<>(limit.within(reachedByTheTests, tried));
             reachedByTheTests.removeAll(reached);
             notRun.addAll(reachedByTheTests);
             if (reached.isEmpty()) {
@@ -245,22 +258,17 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             }
         }
 
-        private Set<Mutant> triedByTheTestClassesBefore() {
-            Set<Mutant> tried = new HashSet<>();
+        /**
+         * The report of the run in progress. A mutant that it has as killed stays killed whatever this class
+         * finds out, so it is not tried again.
+         */
+        private List<Entry> foundByTheTestClassesBefore() {
             synchronized (MutantInvocations.class) {
-                if (limit.maxMutants() == RunLimit.NONE
-                        || !reportFile.toString().equals(System.getProperty(REPORT_PROPERTY))
-                        || !Files.exists(reportFile)) {
-                    return tried;
+                if (!reportFile.toString().equals(System.getProperty(REPORT_PROPERTY)) || !Files.exists(reportFile)) {
+                    return List.of();
                 }
-                for (Entry entry : read(reportFile)) {
-                    if (entry.status() == Status.KILLED || entry.status() == Status.SURVIVED
-                            || entry.status() == Status.UNDECIDED) {
-                        tried.add(entry.mutant());
-                    }
-                }
+                return read(reportFile);
             }
-            return tried;
         }
 
         private void report() {
