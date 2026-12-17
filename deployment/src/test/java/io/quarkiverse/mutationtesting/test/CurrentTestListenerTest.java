@@ -5,6 +5,7 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
 
 import org.junit.jupiter.api.Test;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
 
@@ -19,7 +20,10 @@ public class CurrentTestListenerTest {
         LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
                 .selectors(selectClass(InheritingCase.class)).build();
 
-        LauncherFactory.create().execute(request);
+        LauncherConfig withoutSessionListeners = LauncherConfig.builder()
+                .enableLauncherSessionListenerAutoRegistration(false).build();
+
+        LauncherFactory.create(withoutSessionListeners).execute(request);
 
         assertThat(seenByTheTest).isEqualTo(InheritingCase.class.getName());
         assertThat(System.getProperty(MutantCoverage.CURRENT_TEST_PROPERTY)).isNull();

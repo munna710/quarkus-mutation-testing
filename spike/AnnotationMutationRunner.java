@@ -3,6 +3,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.classfile.Annotation;
 import java.lang.classfile.AnnotationValue;
+import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
@@ -98,8 +99,21 @@ public class AnnotationMutationRunner {
 
     private static final String COVERAGE_FILE_VARIABLE = "QUARKUS_MUTATION_TESTING_COVERAGE_FILE";
 
-    private static final Pattern SUREFIRE_CLASS = Pattern.compile(
-            "Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+), Time elapsed: ([\\d.]+) s.* -- in (\\S+)");
+    private static final String RESULTS_FILE_VARIABLE = "QUARKUS_MUTATION_TESTING_RESULTS_FILE";
+
+    /** What the subclass without a mutant sets as its active mutant. It names no method, so it switches nothing. */
+    private static final String CONTROL = "control:";
+
+    private static final String QUARKUS_TEST = "Lio/quarkus/test/junit/QuarkusTest;";
+
+    /**
+     * Annotations that a subclass does not take over from the test class. A test resource would be
+     * started once more for every subclass.
+     */
+    private static final Set<String> NOT_FOR_SUBCLASS = Set.of(
+            "Lio/quarkus/test/common/QuarkusTestResource;", "Lio/quarkus/test/common/QuarkusTestResource$List;",
+            "Lio/quarkus/test/common/WithTestResource;", "Lio/quarkus/test/common/WithTestResource$List;");
+
 
     private static final Pattern SUREFIRE_SUMMARY = Pattern
             .compile("Tests run: (\\d+), Failures: (\\d+), Errors: (\\d+), Skipped: (\\d+)\\s*$");
@@ -244,17 +258,26 @@ public class AnnotationMutationRunner {
      * Runs the mutants that can be switched at run time in one {@code mvn surefire:test}. The run of the
      * tests without mutants also records which test classes reach each annotated method. For every mutant
      * and every test class that reaches its method, a subclass of the test class is written to the test
-     * classes. The subclass inherits the tests, switches the mutant on before them and off after them, so
-     * the mutant is killed when a test of one of its subclasses fails. A mutant that no test reaches is
-     * reported as {@link Status#NO_COVERAGE} without running anything. A mutant whose subclasses all end
-     * in error says nothing and is reported as {@link Status#ERROR}. The generated classes are deleted
+     * classes. The subclass inherits the tests, switches the mutant on before them and off after them.
+     * <p>
+     * The extension records how every test ended and which mutant was active, and the results are read
+     * from that record, because a test of a nested class is not reported under the subclass. For every
+     * test class there is also a subclass that switches nothing on. A test that fails there fails
+     * because of the subclass, so it kills no mutant, and a test class whose subclass cannot run at all
+     * is not used. A test class that fails as a whole while a mutant is active, and not without it,
+     * kills the mutant.
+     * <p>
+     * A mutant that no test reaches is reported as {@link Status#NO_COVERAGE} without running anything,
+     * and a mutant left without a usable test as {@link Status#ERROR}. The generated classes are deleted
      * afterwards.
      */
     private static void runSwitched(Path module, Path classes, List<Target> targets, List<String> mavenArgs, Path csv)
             throws Exception {
         Path testClasses = module.resolve("target/test-classes");
         Path coverageFile = module.resolve("target/mutation-coverage.txt").toAbsolutePath();
+        Path resultsFile = module.resolve("target/mutation-results.txt").toAbsolutePath();
         Files.deleteIfExists(coverageFile);
+        Files.deleteIfExists(resultsFile);
         long referenceStart = System.currentTimeMillis();
         Result reference = new MavenExecutor(module, mavenArgs, Map.of(COVERAGE_FILE_VARIABLE, coverageFile.toString()))
                 .run(null);
@@ -265,10 +288,13 @@ public class AnnotationMutationRunner {
         }
         Map<String, Set<String>> testsReaching = testsReaching(coverageFile, testClasses);
 
-        Map<Target, List<String>> mutantClasses = new LinkedHashMap<>();
+        Map<Target, String> mutants = new LinkedHashMap<>();
+        Map<Target, Set<String>> testClassesOf = new LinkedHashMap<>();
+        Map<String, Generated> subclasses = new LinkedHashMap<>();
+        Set<String> controlled = new TreeSet<>();
+        Set<String> notSubclassed = new TreeSet<>();
         List<Path> generated = new ArrayList<>();
         int skipped = 0;
-        int count = 0;
         try {
             for (Target target : targets) {
                 if (!canBeSwitched(target)) {
@@ -279,57 +305,102 @@ public class AnnotationMutationRunner {
                 String mutant = mutated + "#" + target.methodName + ":"
                         + target.annotation.substring(1, target.annotation.length() - 1).replace('/', '.')
                         + (target.parameterIndex < 0 ? "" : "@" + target.parameterIndex);
-                List<String> names = new ArrayList<>();
+                Set<String> usable = new TreeSet<>();
                 for (String testClass : testsReaching.getOrDefault(mutated + "#" + target.methodName, Set.of())) {
-                    int dot = testClass.lastIndexOf('.');
-                    String name = testClass.substring(0, dot + 1) + String.format("Mutant%05d", count++)
-                            + testClass.substring(dot + 1);
-                    Path file = testClasses.resolve(name.replace('.', '/') + ".class");
-                    Files.write(file, mutantTestClass(name, testClass, mutant));
-                    generated.add(file);
-                    names.add(name);
+                    if (!canBeSubclassed(testClasses, testClass)) {
+                        notSubclassed.add(testClass);
+                        continue;
+                    }
+                    if (controlled.add(testClass)) {
+                        generated.add(writeSubclass(testClasses, testClass, CONTROL + testClass, subclasses));
+                    }
+                    generated.add(writeSubclass(testClasses, testClass, mutant, subclasses));
+                    usable.add(testClass);
                 }
-                mutantClasses.put(target, names);
+                mutants.put(target, mutant);
+                testClassesOf.put(target, usable);
             }
-            System.out.println("Mutants that can be switched: " + mutantClasses.size() + ", left out: " + skipped
-                    + ", test classes to run: " + count);
+            System.out.println("Mutants that can be switched: " + mutants.size() + ", left out: " + skipped
+                    + ", test classes to run: " + subclasses.size() + " (" + controlled.size()
+                    + " of them without a mutant)");
+            if (!notSubclassed.isEmpty()) {
+                System.out.println("Test classes that cannot be subclassed and are not used: " + notSubclassed);
+            }
 
-            Map<String, Result> results = new LinkedHashMap<>();
-            Map<String, Long> times = new LinkedHashMap<>();
-            Map<String, List<String>> failing = new LinkedHashMap<>();
             long start = System.currentTimeMillis();
-            if (count > 0) {
-                runMutantClasses(module, mavenArgs, results, times, failing);
+            if (!generated.isEmpty()) {
+                List<String> command = new ArrayList<>(
+                        List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false", "-Dtest=Mutant*"));
+                command.addAll(mavenArgs);
+                ProcessBuilder builder = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true)
+                        .redirectOutput(module.resolve("target/mutation-run.log").toFile());
+                builder.environment().put(RESULTS_FILE_VARIABLE, resultsFile.toString());
+                builder.start().waitFor();
             }
             long wall = System.currentTimeMillis() - start;
 
+            Map<String, List<TestResult>> resultsOf = new LinkedHashMap<>();
+            if (Files.exists(resultsFile)) {
+                for (String line : Files.readAllLines(resultsFile)) {
+                    String[] fields = line.split("\t", -1);
+                    if (fields.length != 5) {
+                        continue;
+                    }
+                    String reportedBy = fields[1];
+                    int nested = reportedBy.indexOf('$');
+                    if (nested > 0) {
+                        reportedBy = reportedBy.substring(0, nested);
+                    }
+                    Generated subclass = subclasses.get(reportedBy);
+                    String testClass = subclass == null ? reportedBy : subclass.testClass;
+                    String mutant = !fields[0].isEmpty() ? fields[0] : subclass == null ? "" : subclass.mutant;
+                    resultsOf.computeIfAbsent(mutant, k -> new ArrayList<>()).add(new TestResult(testClass,
+                            fields[1].replace(reportedBy, testClass) + "#" + fields[2], fields[2].isEmpty(),
+                            fields[3].equals("FAILED"), Long.parseLong(fields[4])));
+                }
+            }
+
+            Set<String> unusable = new TreeSet<>();
+            Set<String> failingWithoutMutant = new TreeSet<>();
+            for (String testClass : controlled) {
+                List<TestResult> control = resultsOf.getOrDefault(CONTROL + testClass, List.of());
+                if (control.isEmpty() || control.stream().anyMatch(TestResult::ofClass)) {
+                    unusable.add(testClass);
+                }
+                control.stream().filter(TestResult::failed).forEach(result -> failingWithoutMutant.add(result.test));
+            }
+            if (!unusable.isEmpty()) {
+                System.out.println("Test classes whose subclass does not run and are not used: " + unusable);
+            }
+            if (!failingWithoutMutant.isEmpty()) {
+                System.out.println("Tests that fail in a subclass without a mutant and are not counted: "
+                        + failingWithoutMutant);
+            }
+
             List<Outcome> outcomes = new ArrayList<>();
             long inTests = 0;
-            for (Map.Entry<Target, List<String>> entry : mutantClasses.entrySet()) {
-                List<String> names = entry.getValue();
-                if (names.isEmpty()) {
-                    outcomes.add(new Outcome(entry.getKey(), new Result(Status.NO_COVERAGE, 0, List.of()), 0));
+            for (Map.Entry<Target, String> entry : mutants.entrySet()) {
+                Target target = entry.getKey();
+                if (testClassesOf.get(target).isEmpty()) {
+                    outcomes.add(new Outcome(target, new Result(Status.NO_COVERAGE, 0, List.of()), 0));
                     continue;
                 }
                 long millis = 0;
                 int testsRun = 0;
-                boolean killed = false;
-                boolean survived = false;
                 List<String> killedBy = new ArrayList<>();
-                for (String name : names) {
-                    Result result = results.get(name);
-                    millis += times.getOrDefault(name, 0L);
-                    if (result == null) {
+                for (TestResult result : resultsOf.getOrDefault(entry.getValue(), List.of())) {
+                    millis += result.millis;
+                    if (unusable.contains(result.testClass) || failingWithoutMutant.contains(result.test)) {
                         continue;
                     }
-                    testsRun += result.testsRun;
-                    killed |= result.status == Status.KILLED;
-                    survived |= result.status == Status.SURVIVED;
-                    killedBy.addAll(failing.getOrDefault(name, List.of()));
+                    testsRun++;
+                    if (result.failed) {
+                        killedBy.add(result.test.substring(result.test.lastIndexOf('.') + 1) + (result.ofClass ? "(class)" : ""));
+                    }
                 }
                 inTests += millis;
-                Status status = killed ? Status.KILLED : survived ? Status.SURVIVED : Status.ERROR;
-                outcomes.add(new Outcome(entry.getKey(), new Result(status, testsRun, killedBy), millis));
+                Status status = testsRun == 0 ? Status.ERROR : killedBy.isEmpty() ? Status.SURVIVED : Status.KILLED;
+                outcomes.add(new Outcome(target, new Result(status, testsRun, killedBy), millis));
             }
             report(outcomes, inTests, wall - inTests, csv);
             compare(outcomes, wall, reference.testsRun, referenceMillis);
@@ -367,38 +438,43 @@ public class AnnotationMutationRunner {
         return testsReaching;
     }
 
-    private static void runMutantClasses(Path module, List<String> mavenArgs, Map<String, Result> results,
-            Map<String, Long> times, Map<String, List<String>> failing) throws Exception {
-        List<String> command = new ArrayList<>(
-                List.of("mvn", "-B", "surefire:test", "-Dcacheteria.enabled=false", "-Dtest=Mutant*"));
-        command.addAll(mavenArgs);
-        Process process = new ProcessBuilder(command).directory(module.toFile()).redirectErrorStream(true).start();
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                Matcher perClass = SUREFIRE_CLASS.matcher(line);
-                if (perClass.find()) {
-                    int tests = Integer.parseInt(perClass.group(1));
-                    int failures = Integer.parseInt(perClass.group(2));
-                    int errors = Integer.parseInt(perClass.group(3));
-                    String name = perClass.group(6);
-                    Status status = tests == 0 || errors == tests ? Status.ERROR
-                            : failures + errors > 0 ? Status.KILLED : Status.SURVIVED;
-                    results.put(name, new Result(status, tests, failing.getOrDefault(name, List.of())));
-                    times.put(name, Math.round(Double.parseDouble(perClass.group(5)) * 1000));
-                    continue;
-                }
-                int marker = line.indexOf(" <<< ");
-                int elapsed = line.indexOf(" -- Time elapsed");
-                if (marker > 0 && elapsed > 0 && line.startsWith("[ERROR] ")) {
-                    String test = line.substring("[ERROR] ".length(), elapsed);
-                    int method = test.lastIndexOf('.');
-                    failing.computeIfAbsent(test.substring(0, method), k -> new ArrayList<>())
-                            .add(test.substring(method + 1));
-                }
+    /**
+     * A test class can get a subclass in its own package when it is not final and has a constructor
+     * without parameters that is not private.
+     */
+    private static boolean canBeSubclassed(Path testClasses, String testClass) throws IOException {
+        ClassModel model = ClassFile.of().parse(Files.readAllBytes(testClasses.resolve(testClass.replace('.', '/') + ".class")));
+        if (model.flags().has(AccessFlag.FINAL)) {
+            return false;
+        }
+        for (MethodModel method : model.methods()) {
+            if (method.methodName().equalsString(ConstantDescs.INIT_NAME) && method.methodType().equalsString("()V")) {
+                return !method.flags().has(AccessFlag.PRIVATE);
             }
         }
-        process.waitFor();
+        return false;
+    }
+
+    private static Path writeSubclass(Path testClasses, String testClass, String mutant, Map<String, Generated> subclasses)
+            throws IOException {
+        int dot = testClass.lastIndexOf('.');
+        String name = testClass.substring(0, dot + 1) + String.format("Mutant%05d", subclasses.size())
+                + testClass.substring(dot + 1);
+        Path file = testClasses.resolve(name.replace('.', '/') + ".class");
+        byte[] parent = Files.readAllBytes(testClasses.resolve(testClass.replace('.', '/') + ".class"));
+        Files.write(file, mutantTestClass(name, testClass, mutant, parent));
+        subclasses.put(name, new Generated(testClass, mutant));
+        return file;
+    }
+
+    /**
+     * How one test ended. {@code ofClass} marks the failure of a test class as a whole, which has no
+     * test method.
+     */
+    record TestResult(String testClass, String test, boolean ofClass, boolean failed, long millis) {
+    }
+
+    record Generated(String testClass, String mutant) {
     }
 
     /**
@@ -450,14 +526,22 @@ public class AnnotationMutationRunner {
         return !ofClass.contains(TRANSACTIONAL) && !rejectsTheCall && !LATER_RESULTS.contains(returnType);
     }
 
-    private static byte[] mutantTestClass(String name, String testClass, String mutant) {
+    private static byte[] mutantTestClass(String name, String testClass, String mutant, byte[] parentClass) {
         ClassDesc parent = ClassDesc.of(testClass);
         ClassDesc system = ClassDesc.of("java.lang.System");
         ClassDesc string = ConstantDescs.CD_String;
+        List<Annotation> annotations = new ArrayList<>();
+        ClassFile.of().parse(parentClass).findAttribute(Attributes.runtimeVisibleAnnotations())
+                .ifPresent(ofParent -> ofParent.annotations().stream()
+                        .filter(annotation -> !NOT_FOR_SUBCLASS.contains(annotation.className().stringValue()))
+                        .forEach(annotations::add));
+        if (annotations.stream().noneMatch(annotation -> annotation.className().equalsString(QUARKUS_TEST))) {
+            annotations.add(Annotation.of(ClassDesc.ofDescriptor(QUARKUS_TEST)));
+        }
         return ClassFile.of().build(ClassDesc.of(name), type -> type
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER)
                 .withSuperclass(parent)
-                .with(RuntimeVisibleAnnotationsAttribute.of(Annotation.of(ClassDesc.of("io.quarkus.test.junit.QuarkusTest"))))
+                .with(RuntimeVisibleAnnotationsAttribute.of(annotations))
                 .withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC,
                         code -> code.aload(0).invokespecial(parent, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
                                 .return_())
