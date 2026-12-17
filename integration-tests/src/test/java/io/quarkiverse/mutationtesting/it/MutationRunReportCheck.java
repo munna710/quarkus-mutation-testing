@@ -6,9 +6,15 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.xml.parsers.DocumentBuilderFactory;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 import io.quarkiverse.mutationtesting.runtime.MutationReport;
 import io.quarkiverse.mutationtesting.runtime.MutationReport.Entry;
@@ -56,6 +62,44 @@ class MutationRunReportCheck {
     void theTestThatDoesNotPassTwiceInTheSameApplicationIsNamed() throws IOException {
         assertThat(Files.readAllLines(report().resolveSibling("non-repeatable-tests.txt")))
                 .containsExactly(PACKAGE + "VerdictsTest#testBlankNameIsRejectedOnce()");
+    }
+
+    @Test
+    void theMutantsThatWereTriedAreAlsoWrittenAsPitWritesThem() throws Exception {
+        NodeList mutations = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(report().resolveSibling("mutations.xml").toFile()).getElementsByTagName("mutation");
+        List<String> written = new ArrayList<>();
+        List<Integer> lines = new ArrayList<>();
+        for (int i = 0; i < mutations.getLength(); i++) {
+            Element mutation = (Element) mutations.item(i);
+            lines.add(Integer.valueOf(text(mutation, "lineNumber")));
+            written.add(String.join(" ", text(mutation, "sourceFile"), text(mutation, "mutatedClass"),
+                    text(mutation, "mutatedMethod"), text(mutation, "mutator"),
+                    mutation.getAttribute("status"), mutation.getAttribute("numberOfTestsRun"),
+                    text(mutation, "killingTest")).trim());
+        }
+
+        assertThat(written).containsExactly(
+                "MutationTestingResource.java " + PACKAGE + "MutationTestingResource admin"
+                        + " RemoveSecurityAnnotation KILLED 2 " + PACKAGE
+                        + "MutationTestingSecurityTest#testAdminForbiddenForOtherRole()",
+                "MutationTestingResource.java " + PACKAGE + "MutationTestingResource greet"
+                        + " RemoveValidationAnnotation KILLED 2 " + PACKAGE
+                        + "MutationTestingResourceTest#testGreetRejectsBlankName()",
+                "MutationTestingResource.java " + PACKAGE + "MutationTestingResource insideTransaction"
+                        + " RemoveTransactionAnnotation KILLED 1 " + PACKAGE
+                        + "MutationTestingResourceTest#testMethodRunsInsideTransaction()",
+                "VerdictsResource.java " + PACKAGE + "VerdictsResource once"
+                        + " RemoveValidationAnnotation NOT_STARTED 1",
+                "VerdictsResource.java " + PACKAGE + "VerdictsResource unchecked"
+                        + " RemoveSecurityAnnotation SURVIVED 1",
+                "VerdictsResource.java " + PACKAGE + "VerdictsResource untested"
+                        + " RemoveTransactionAnnotation NO_COVERAGE 0");
+        assertThat(lines).allMatch(line -> line > 1);
+    }
+
+    private static String text(Element mutation, String name) {
+        return mutation.getElementsByTagName(name).item(0).getTextContent();
     }
 
     private static Path report() {

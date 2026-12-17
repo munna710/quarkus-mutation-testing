@@ -77,6 +77,12 @@ public class CurrentTestListener implements TestExecutionListener {
                     Files.exists(nonRepeatableTests) ? Files.readAllLines(nonRepeatableTests) : List.of())) {
                 System.out.println(line);
             }
+            Path sources = Path.of(report).resolveSibling(PitXmlReport.SOURCES_FILE);
+            Path coverage = MutantInvocations.coverageNextTo(Path.of(report));
+            Files.write(Path.of(report).resolveSibling(PitXmlReport.FILE),
+                    PitXmlReport.lines(MutationReport.read(Path.of(report)),
+                            Files.exists(sources) ? Files.readAllLines(sources) : List.of(),
+                            Files.exists(coverage) ? Files.readAllLines(coverage) : List.of()));
             System.out.println("Mutation report: " + report);
         } catch (IOException e) {
             System.out.println("Could not read the mutation report in " + report + ": " + e);
