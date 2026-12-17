@@ -76,6 +76,12 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
     public static final String ONLY_MUTANT_PROPERTY = "io.quarkiverse.mutationtesting.only-mutant";
 
     /**
+     * When set, only the mutants of the named classes (separated by commas) are tried, and the results of
+     * the other mutants in the report are left as they were.
+     */
+    public static final String ONLY_CLASSES_PROPERTY = "io.quarkiverse.mutationtesting.only-classes";
+
+    /**
      * When the first test class of the run in progress started, as {@link System#nanoTime()} gives it, for
      * the time budget of the run.
      */
@@ -137,7 +143,8 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         Class<?> testClass = context.getRequiredTestClass();
         MutationRun run = AnnotationSupport.findAnnotation(testClass, MutationRun.class).orElseThrow();
         Thresholds thresholds = new Thresholds(run.failUnder(), run.failOnUncovered());
-        if (thresholds.areSet() && System.getProperty(ONLY_MUTANT_PROPERTY) == null) {
+        if (thresholds.areSet() && System.getProperty(ONLY_MUTANT_PROPERTY) == null
+                && System.getProperty(ONLY_CLASSES_PROPERTY) == null) {
             context.getRoot().getStore(THRESHOLDS).computeIfAbsent(THRESHOLDS,
                     key -> (AutoCloseable) () -> failWhenTheResultIsBelow(thresholds, Path.of(run.report())));
         }
@@ -154,6 +161,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         private final RunLimit limit;
         private final long runStarted;
         private final String onlyMutant;
+        private final Set<String> onlyClasses;
         private final List<Entry> mutants;
         private final Set<String> failedBeforeTheMutants = ConcurrentHashMap.newKeySet();
         private final Set<String> failedAfterTheMutants = ConcurrentHashMap.newKeySet();
@@ -170,6 +178,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             this.limit = limit;
             this.runStarted = runStarted();
             this.onlyMutant = System.getProperty(ONLY_MUTANT_PROPERTY);
+            this.onlyClasses = parseClasses(System.getProperty(ONLY_CLASSES_PROPERTY));
             this.mutants = mutantsOfTheApplication(testClass);
             this.coverageFile = coverageFile(reportFile);
         }
@@ -255,7 +264,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             List<Mutant> reachedByTheTests = new ArrayList<>();
             for (Entry entry : mutants) {
                 if (entry.status() != Status.NOT_SWITCHED
-                        && (onlyMutant == null || onlyMutant.equals(entry.mutant().name()))
+                        && isSelected(entry.mutant())
                         && testsReaching.containsKey(entry.mutant().method())
                         && !killed.contains(entry.mutant())) {
                     reachedByTheTests.add(entry.mutant());
@@ -297,9 +306,8 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                 MutationReport report;
                 if (!firstClassOfTheRun && Files.exists(reportFile)) {
                     report = MutationReport.of(read(reportFile));
-                } else if (onlyMutant != null) {
-                    report = reportForOneMutant(mutants, Files.exists(reportFile) ? read(reportFile) : List.of(),
-                            onlyMutant);
+                } else if (isSubsetRun()) {
+                    report = reportForSelectedMutants(mutants, Files.exists(reportFile) ? read(reportFile) : List.of());
                 } else {
                     report = MutationReport.of(mutants);
                 }
@@ -327,14 +335,39 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             }
         }
 
-        private static MutationReport reportForOneMutant(List<Entry> mutants, List<Entry> previous, String onlyMutant) {
+        private boolean isSelected(Mutant mutant) {
+            if (onlyMutant != null && !onlyMutant.equals(mutant.name())) {
+                return false;
+            }
+            return onlyClasses == null || onlyClasses.contains(mutant.className());
+        }
+
+        private boolean isSubsetRun() {
+            return onlyMutant != null || onlyClasses != null;
+        }
+
+        private static Set<String> parseClasses(String value) {
+            if (value == null || value.isBlank()) {
+                return null;
+            }
+            Set<String> classes = new HashSet<>();
+            for (String part : value.split(",")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty()) {
+                    classes.add(trimmed);
+                }
+            }
+            return classes.isEmpty() ? null : classes;
+        }
+
+        private MutationReport reportForSelectedMutants(List<Entry> mutants, List<Entry> previous) {
             Map<Mutant, Entry> known = new HashMap<>();
             for (Entry entry : previous) {
                 known.put(entry.mutant(), entry);
             }
             List<Entry> entries = new ArrayList<>();
             for (Entry entry : mutants) {
-                if (onlyMutant.equals(entry.mutant().name())) {
+                if (isSelected(entry.mutant())) {
                     entries.add(entry);
                 } else {
                     Entry kept = known.get(entry.mutant());

@@ -43,6 +43,9 @@ public class MutantInvocationsTest {
     private static final Mutant REFUND = new Mutant("org.acme.Ledger", "refund", "()V",
             "jakarta.annotation.security.RolesAllowed", ActiveMutant.ON_METHOD);
 
+    private static final Mutant AUDIT = new Mutant("org.acme.Audit", "record", "()V",
+            "jakarta.transaction.Transactional", ActiveMutant.ON_METHOD);
+
     /**
      * The session listener of Quarkus releases the configuration of the class loader when a session
      * closes, which would break the Quarkus tests that run after this one in the same JVM.
@@ -72,6 +75,7 @@ public class MutantInvocationsTest {
         Files.deleteIfExists(report.resolveSibling(MutantInvocations.NON_REPEATABLE_TESTS_FILE));
         System.clearProperty(MutantInvocations.REPORT_PROPERTY);
         System.clearProperty(MutantInvocations.ONLY_MUTANT_PROPERTY);
+        System.clearProperty(MutantInvocations.ONLY_CLASSES_PROPERTY);
         System.clearProperty(ActiveMutant.PROPERTY);
         System.clearProperty(MutantCoverage.FILE_PROPERTY);
     }
@@ -157,6 +161,73 @@ public class MutantInvocationsTest {
         });
     }
 
+    @Test
+    public void onlyMutantsOfTheNamedClassesAreTriedAndUntouchedResultsArePreserved() throws IOException {
+        writeMutants(SAVE, AUDIT);
+        Path report = Path.of(REPORT);
+        MutationReport.write(report, List.of(
+                new Entry(SAVE, Status.KILLED, "OldTest#old()"),
+                new Entry(AUDIT, Status.SURVIVED, "com.acme.OldAuditTest")));
+
+        killSave = false;
+        System.setProperty(MutantInvocations.ONLY_CLASSES_PROPERTY, SAVE.className());
+        try {
+            LauncherFactory.create(WITHOUT_SESSION_LISTENERS).execute(LauncherDiscoveryRequestBuilder.request()
+                    .selectors(selectClass(LedgerAndAuditCase.class))
+                    .build());
+        } finally {
+            System.clearProperty(MutantInvocations.ONLY_CLASSES_PROPERTY);
+        }
+
+        assertThat(REPETITIONS).containsExactly(
+                "LedgerAndAuditCase without a mutant",
+                "LedgerAndAuditCase with " + SAVE.name(),
+                "LedgerAndAuditCase without a mutant");
+        assertThat(MutationReport.read(report)).containsExactly(
+                new Entry(SAVE, Status.SURVIVED, LedgerAndAuditCase.class.getName()),
+                new Entry(AUDIT, Status.SURVIVED, "com.acme.OldAuditTest"));
+    }
+
+    @Test
+    public void runningSelectedClassesWithoutAnExistingReportOnlyRecordsThoseClasses() throws IOException {
+        writeMutants(SAVE, AUDIT);
+        System.setProperty(MutantInvocations.ONLY_CLASSES_PROPERTY, SAVE.className());
+        try {
+            LauncherFactory.create(WITHOUT_SESSION_LISTENERS).execute(LauncherDiscoveryRequestBuilder.request()
+                    .selectors(selectClass(LedgerAndAuditCase.class))
+                    .build());
+        } finally {
+            System.clearProperty(MutantInvocations.ONLY_CLASSES_PROPERTY);
+        }
+
+        assertThat(REPETITIONS).containsExactly(
+                "LedgerAndAuditCase without a mutant",
+                "LedgerAndAuditCase with " + SAVE.name(),
+                "LedgerAndAuditCase without a mutant");
+        assertThat(MutationReport.read(Path.of(REPORT))).singleElement().satisfies(entry -> {
+            assertThat(entry).extracting(Entry::mutant, Entry::status).containsExactly(SAVE, Status.KILLED);
+            assertThat(entry.detail()).contains("LedgerAndAuditCase#");
+        });
+    }
+
+    @Test
+    public void timeBudgetLimitsASelectedClassesRun() throws IOException {
+        writeMutants(SAVE, REFUND, AUDIT);
+        System.setProperty(MutantInvocations.ONLY_CLASSES_PROPERTY, SAVE.className());
+        try {
+            LauncherFactory.create(WITHOUT_SESSION_LISTENERS).execute(LauncherDiscoveryRequestBuilder.request()
+                    .selectors(selectClass(TimedBothMethodsCase.class))
+                    .build());
+        } finally {
+            System.clearProperty(MutantInvocations.ONLY_CLASSES_PROPERTY);
+        }
+
+        assertThat(REPETITIONS).containsExactly("TimedBothMethodsCase without a mutant");
+        assertThat(MutationReport.read(Path.of(REPORT))).containsExactly(
+                new Entry(SAVE, Status.NOT_RUN, TimedBothMethodsCase.class.getName()),
+                new Entry(REFUND, Status.NOT_RUN, TimedBothMethodsCase.class.getName()));
+    }
+
     /**
      * What a test of an application does when it calls {@code Ledger#save}, which only works inside a
      * transaction.
@@ -207,6 +278,24 @@ public class MutantInvocationsTest {
         @Test
         void savesAndRefunds() {
             call(BothMethodsCase.class, SAVE, REFUND);
+        }
+    }
+
+    @MutationRun(report = REPORT, timeBudgetMillis = 0)
+    static class TimedBothMethodsCase {
+
+        @Test
+        void savesAndRefunds() {
+            call(TimedBothMethodsCase.class, SAVE, REFUND);
+        }
+    }
+
+    @MutationRun(report = REPORT)
+    static class LedgerAndAuditCase {
+
+        @Test
+        void savesAndAudits() {
+            call(LedgerAndAuditCase.class, SAVE, AUDIT);
         }
     }
 }
