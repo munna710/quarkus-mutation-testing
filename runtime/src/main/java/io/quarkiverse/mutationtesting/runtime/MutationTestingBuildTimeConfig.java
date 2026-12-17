@@ -91,6 +91,25 @@ public interface MutationTestingBuildTimeConfig {
      */
     Optional<Duration> timeBudget();
 
+    /**
+     * The least share of killed mutants, in percent from {@code 0} to {@code 100}, below which the run of the
+     * tests fails. The result does not fail it when this is not set.
+     * <p>
+     * The share is counted among the mutants that the tests decided, the ones that were killed and the ones
+     * that survived. A mutant that no test reaches does not count, see {@code fail-on-uncovered}. The failure
+     * is reported when all the tests are over, as a failed test of its own.
+     */
+    OptionalInt failUnder();
+
+    /**
+     * Whether the run of the tests fails when no test reaches a mutant.
+     * <p>
+     * Together with {@code max-mutants=0} it makes sure that a test reaches every annotated method, without
+     * trying a mutant.
+     */
+    @WithDefault("false")
+    boolean failOnUncovered();
+
     interface Mutators {
 
         /**

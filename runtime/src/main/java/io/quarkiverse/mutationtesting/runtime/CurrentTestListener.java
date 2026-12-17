@@ -64,6 +64,7 @@ public class CurrentTestListener implements TestExecutionListener {
     @Override
     public void testPlanExecutionFinished(TestPlan testPlan) {
         System.clearProperty(MutantInvocations.RUN_STARTED_PROPERTY);
+        String thresholdFailure = System.clearProperty(MutantInvocations.THRESHOLD_FAILURE_PROPERTY);
         String report = System.clearProperty(MutantInvocations.REPORT_PROPERTY);
         if (report == null) {
             return;
@@ -84,6 +85,9 @@ public class CurrentTestListener implements TestExecutionListener {
                     PitXmlReport.lines(MutationReport.read(Path.of(report)),
                             Files.exists(sources) ? Files.readAllLines(sources) : List.of(),
                             Files.exists(coverage) ? Files.readAllLines(coverage) : List.of()));
+            if (thresholdFailure != null) {
+                System.out.println(thresholdFailure);
+            }
             System.out.println("Mutation report: " + report);
         } catch (IOException e) {
             System.out.println("Could not read the mutation report in " + report + ": " + e);

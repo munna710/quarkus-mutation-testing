@@ -185,6 +185,28 @@ them, and `mutations.tsv` names them.
 With `max-mutants=0` no mutant is tried and every test runs once. The report then lists the annotated methods that
 no test reaches.
 
+[[thresholds]]
+== Failing the build on the result
+
+The result of the mutants does not fail the run of the tests: a mutant that survives is something to look at, not a
+broken build. Two properties change that:
+
+[source,properties]
+----
+quarkus.mutation-testing.fail-under=80
+quarkus.mutation-testing.fail-on-uncovered=true
+----
+
+`fail-under` is the least share of killed mutants, in percent. It is counted among the mutants that the tests
+decided, the ones that were killed and the ones that survived, so a mutant that is undecided, not run, not switched
+or without coverage does not change it. `fail-on-uncovered` fails the run when no test reaches a mutant. Together
+with `max-mutants=0` it makes sure that a test reaches every annotated method, without trying a mutant.
+
+The result is only known when every test class is over, so the failure is not the failure of one of the tests. Maven
+reports it as a failed test of its own, named `JUnit Jupiter`, with the reason as its message, and the summary says
+the reason again. Continuous testing does not report a failure of this kind, so there the reason is only in the
+summary.
+
 [[not-mutated]]
 == What is mutated and what is not
 

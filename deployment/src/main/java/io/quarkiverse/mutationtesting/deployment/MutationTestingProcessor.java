@@ -34,6 +34,7 @@ import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionInnerIntercep
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionOuterInterceptor;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactional;
 import io.quarkiverse.mutationtesting.runtime.SwitchableValidator;
+import io.quarkiverse.mutationtesting.runtime.Thresholds;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.AnnotationsTransformerBuildItem;
 import io.quarkus.deployment.ApplicationArchive;
@@ -145,6 +146,12 @@ class MutationTestingProcessor {
         }
         RunLimit limit = new RunLimit(maxMutants,
                 config.timeBudget().map(Duration::toMillis).orElse((long) RunLimit.NONE));
+        int failUnder = config.failUnder().orElse(Thresholds.NONE);
+        if (config.failUnder().isPresent() && (failUnder < 0 || failUnder > 100)) {
+            throw new ConfigurationException("quarkus.mutation-testing.fail-under must be from 0 to 100, but was: "
+                    + failUnder);
+        }
+        Thresholds thresholds = new Thresholds(failUnder, config.failOnUncovered());
         Path reportDirectory = outputTarget.getOutputDirectory().resolve("mutation-testing").toAbsolutePath();
         String report = reportDirectory.resolve("mutations.tsv").toString();
         try {
@@ -165,7 +172,7 @@ class MutationTestingProcessor {
             }
             transformers.produce(new BytecodeTransformerBuildItem.Builder()
                     .setClassToTransform(testClass)
-                    .setInputTransformer((className, original) -> withMutationRun(original, report, limit))
+                    .setInputTransformer((className, original) -> withMutationRun(original, report, limit, thresholds))
                     .build());
         }
     }
@@ -181,14 +188,16 @@ class MutationTestingProcessor {
         });
     }
 
-    private static byte[] withMutationRun(byte[] original, String report, RunLimit limit) {
+    private static byte[] withMutationRun(byte[] original, String report, RunLimit limit, Thresholds thresholds) {
         ClassFile classFile = ClassFile.of();
         ClassModel model = classFile.parse(original);
         List<Annotation> annotations = new ArrayList<>(model.findAttribute(Attributes.runtimeVisibleAnnotations())
                 .map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of()));
         annotations.add(Annotation.of(MUTATION_RUN, AnnotationElement.ofString("report", report),
                 AnnotationElement.ofInt("maxMutants", limit.maxMutants()),
-                AnnotationElement.ofLong("timeBudgetMillis", limit.timeBudgetMillis())));
+                AnnotationElement.ofLong("timeBudgetMillis", limit.timeBudgetMillis()),
+                AnnotationElement.ofInt("failUnder", thresholds.failUnder()),
+                AnnotationElement.ofBoolean("failOnUncovered", thresholds.failOnUncovered())));
         return classFile.transformClass(model, ClassTransform
                 .dropping(element -> element instanceof RuntimeVisibleAnnotationsAttribute)
                 .andThen(ClassTransform.endHandler(builder -> builder

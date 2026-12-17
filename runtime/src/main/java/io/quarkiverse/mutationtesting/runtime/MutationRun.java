@@ -36,4 +36,14 @@ public @interface MutationRun {
      * The milliseconds after which the run tries no further mutant, or {@link RunLimit#NONE}.
      */
     long timeBudgetMillis() default RunLimit.NONE;
+
+    /**
+     * The least share of killed mutants, in percent, or {@link Thresholds#NONE}.
+     */
+    int failUnder() default Thresholds.NONE;
+
+    /**
+     * Whether a mutant that no test reaches fails the run.
+     */
+    boolean failOnUncovered() default false;
 }

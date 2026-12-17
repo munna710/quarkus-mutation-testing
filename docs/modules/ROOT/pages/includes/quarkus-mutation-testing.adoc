@@ -236,6 +236,52 @@ endif::add-copy-button-to-env-var[]
 |link:https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/Duration.html[Duration] link:#duration-note-anchor-quarkus-mutation-testing_quarkus-mutation-testing[icon:question-circle[title=More information about the Duration format]]
 |
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-fail-under]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-fail-under[`+++quarkus.mutation-testing.fail-under+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.fail-under+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The least share of killed mutants, in percent from `0` to `100`, below which the run of the tests fails. The result does not fail it when this is not set.
+
+The share is counted among the mutants that the tests decided, the ones that were killed and the ones that survived. A mutant that no test reaches does not count, see `fail-on-uncovered`. The failure is reported when all the tests are over, as a failed test of its own.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_FAIL_UNDER+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_FAIL_UNDER+++`
+endif::add-copy-button-to-env-var[]
+--
+|int
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-fail-on-uncovered]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-fail-on-uncovered[`+++quarkus.mutation-testing.fail-on-uncovered+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.fail-on-uncovered+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+Whether the run of the tests fails when no test reaches a mutant.
+
+Together with `max-mutants=0` it makes sure that a test reaches every annotated method, without trying a mutant.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_FAIL_ON_UNCOVERED+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_FAIL_ON_UNCOVERED+++`
+endif::add-copy-button-to-env-var[]
+--
+|boolean
+|`+++false+++`
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]

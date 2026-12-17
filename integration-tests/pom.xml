@@ -104,6 +104,35 @@
                         </configuration>
                     </execution>
                     <execution>
+                        <id>threshold-mutation-run</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <testFailureIgnore>true</testFailureIgnore>
+                            <reportsDirectory>${project.build.directory}/threshold-run-reports</reportsDirectory>
+                            <systemPropertyVariables>
+                                <quarkus.mutation-testing.enabled>true</quarkus.mutation-testing.enabled>
+                                <quarkus.mutation-testing.max-mutants>0</quarkus.mutation-testing.max-mutants>
+                                <quarkus.mutation-testing.fail-on-uncovered>true</quarkus.mutation-testing.fail-on-uncovered>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>threshold-mutation-run-report</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>**/MutationRunThresholdCheck.java</include>
+                            </includes>
+                            <systemPropertyVariables>
+                                <mutation.threshold-run-reports>${project.build.directory}/threshold-run-reports</mutation.threshold-run-reports>
+                            </systemPropertyVariables>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>mutation-run</id>
                         <goals>
                             <goal>test</goal>
