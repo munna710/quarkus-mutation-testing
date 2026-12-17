@@ -23,8 +23,8 @@ public interface MutationTestingBuildTimeConfig {
      * When it is set, every {@code @QuarkusTest} class runs once more for each mutant that its tests reach,
      * in the same run of the tests and without starting the application again. A test that fails with a
      * mutant kills it and does not fail the build. The result is summed up at the end of the run and written
-     * to {@code mutation-testing} in the build directory, as {@code mutations.tsv} and, in the format of PIT,
-     * as {@code mutations.xml}.
+     * to the directory of {@code report.directory}, as {@code mutations.tsv} and, in the format of PIT, as
+     * {@code mutations.xml}.
      * <p>
      * It only has an effect on the tests, so it can be set for a profile, on the command line or by an
      * environment variable.
@@ -109,6 +109,21 @@ public interface MutationTestingBuildTimeConfig {
      */
     @WithDefault("false")
     boolean failOnUncovered();
+
+    /**
+     * Where the result of a run is written.
+     */
+    Report report();
+
+    interface Report {
+
+        /**
+         * The directory that the result of a run is written to. A path that is not absolute is taken from the
+         * build directory, which is {@code target} with Maven.
+         */
+        @WithDefault("mutation-testing")
+        String directory();
+    }
 
     interface Mutators {
 
