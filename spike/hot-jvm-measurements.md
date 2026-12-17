@@ -418,12 +418,15 @@ java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --select=sibl
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=maven --sample=5 --csv=/tmp/maven.csv
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --batch
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --select=sibling '--include=Domain00[01]Resource'
-java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=switch
+java spike/ScaleAppGenerator.java /tmp/scale-app-switch 40 --with-extension
+(cd /tmp/scale-app-switch && mvn test-compile)
+java spike/AnnotationMutationRunner.java /tmp/scale-app-switch --mode=switch
+java spike/AnnotationMutationRunner.java /tmp/scale-app-switch --mode=maven --select=coverage
 ```
 
-`--mode=switch` and the test selection of Quarkus with the probe need the extension of this repository installed
-(`mvn install`) and added to the generated application as a dependency
-(`io.quarkiverse.mutationtesting:quarkus-mutation-testing:999-SNAPSHOT`). The run with `--select=affected` also needs
+`--mode=switch`, `--select=coverage` and the test selection of Quarkus with the probe need the extension of this
+repository installed (`mvn install`) and in the application as a dependency
+(`io.quarkiverse.mutationtesting:quarkus-mutation-testing:999-SNAPSHOT`), which `--with-extension` adds. The run with `--select=affected` also needs
 a Quarkus build that has the fix of quarkusio/quarkus#59455.
 
 In `dev` mode the application listens on port 18080 and the tests on 18081, and `--port` changes both. In `maven`
