@@ -35,6 +35,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
 import org.junit.platform.commons.support.AnnotationSupport;
+import org.opentest4j.AssertionFailedError;
 import org.opentest4j.TestAbortedException;
 
 import io.quarkiverse.mutationtesting.runtime.MutationReport.Entry;
@@ -74,12 +75,44 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
     static final String RUN_STARTED_PROPERTY = "io.quarkiverse.mutationtesting.run-started";
 
     /**
+     * Why the result of the run in progress fails it, for {@link CurrentTestListener} to say it with the
+     * summary. Continuous testing does not report a failure that is not the failure of a test class.
+     */
+    static final String THRESHOLD_FAILURE_PROPERTY = "io.quarkiverse.mutationtesting.threshold-failure";
+
+    /**
+     * Named with a string, and not with this class, because the test classes of different test profiles do
+     * not see the same class.
+     */
+    private static final ExtensionContext.Namespace THRESHOLDS = ExtensionContext.Namespace
+            .create("io.quarkiverse.mutationtesting.thresholds");
+
+    /**
      * Ends a run of the tests, so that the next one in the same JVM, as in continuous testing, starts its
      * coverage again and does not go on from this report.
      */
     static void forgetTheCoverageNextTo(Path reportFile) {
         if (coverageNextTo(reportFile).toString().equals(System.getProperty(MutantCoverage.FILE_PROPERTY))) {
             System.clearProperty(MutantCoverage.FILE_PROPERTY);
+        }
+    }
+
+    /**
+     * JUnit closes what the store of its root context holds when every test class is over, which is the
+     * only moment of a run of the tests in which the result is known and a failure is still reported. The
+     * failure then shows up as a failed test of the engine.
+     */
+    private static void failWhenTheResultIsBelow(Thresholds thresholds, Path reportFile) {
+        if (!reportFile.toString().equals(System.getProperty(REPORT_PROPERTY)) || !Files.exists(reportFile)) {
+            return;
+        }
+        try {
+            thresholds.failure(MutationReport.read(reportFile)).ifPresent(reason -> {
+                System.setProperty(THRESHOLD_FAILURE_PROPERTY, reason);
+                throw new AssertionFailedError(reason);
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read the mutation report in " + reportFile, e);
         }
     }
 
@@ -96,6 +129,11 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
     public Stream<ClassTemplateInvocationContext> provideClassTemplateInvocationContexts(ExtensionContext context) {
         Class<?> testClass = context.getRequiredTestClass();
         MutationRun run = AnnotationSupport.findAnnotation(testClass, MutationRun.class).orElseThrow();
+        Thresholds thresholds = new Thresholds(run.failUnder(), run.failOnUncovered());
+        if (thresholds.areSet()) {
+            context.getRoot().getStore(THRESHOLDS).computeIfAbsent(THRESHOLDS,
+                    key -> (AutoCloseable) () -> failWhenTheResultIsBelow(thresholds, Path.of(run.report())));
+        }
         Repetitions repetitions = new Repetitions(testClass, Path.of(run.report()),
                 new RunLimit(run.maxMutants(), run.timeBudgetMillis()));
         return StreamSupport.stream(Spliterators.spliteratorUnknownSize(repetitions, Spliterator.ORDERED), false);
