@@ -140,6 +140,29 @@ affect the same test, and saying which mutant a failing test killed needs covera
 to no mutant of the batch makes the runner report the batch as an error. Running such a batch again one mutant at a
 time is not implemented.
 
+## The test selection of Quarkus misses the tests that matter
+
+With the fix of [quarkusio/quarkus#59455](https://github.com/quarkusio/quarkus/pull/59455) built locally, the 40
+domain application was run on that build with `--select=affected`, so that dev mode chooses the tests from the classes
+each test touched. On the desktop machine:
+
+| Mutant | Expected | With the selection of Quarkus |
+|---|---|---|
+| `@Transactional` on `insideTransaction` | 40 killed | 40 killed |
+| `@RolesAllowed` on `admin` | 40 killed | 40 survived |
+| `@NotBlank` on `greet` | 40 killed | 40 survived |
+| `@RolesAllowed` on `audit` | 40 survived | 40 survived |
+| `@NotBlank` on `echo` | 40 survived | 40 survived |
+
+80 of the 120 mutants that should be killed were reported as survived. Seven of the nine tests of the class ran for
+each mutant (median 7, at most 14), in 667 ms per mutant. The two tests left out are consistent with the ones that
+kill these mutants: the test that expects 403 and the test that expects 400. In both the request is rejected before
+the resource method is called, so the test never touches the class of the mutant and is not selected. Which two tests
+were left out was not read from the log, it is inferred from the verdicts.
+
+Selecting tests from the classes they touch is therefore not safe for annotation mutants. A mutation tool for these
+annotations needs its own record of which test caused which security check or validation to be evaluated.
+
 ## What this shows
 
 - Keeping the JVM alive removes most of the cost per mutant. With the same tests it is 6 to 15 times less on the
@@ -171,12 +194,11 @@ time is not implemented.
   load average of the machine went from 6 to 12, and recovered when it came down.
 - "One test class" is a naming convention (`FooResource` to `FooTest`) that happens to be right for the generated
   application. It is not a selection strategy. It only shows what a mutant costs when the right tests are known.
-- `--select=affected` uses the `runAffectedTests` tool of dev mode and ran every test for every mutant. In Quarkus
-  4.0.2 the tool scans for changed classes, discards the result, and then
-  `TestSupport.runAffectedTestsSynchronously` scans again, finds nothing and falls back to running everything. This was
-  read in the code and matches what was measured, but it was not confirmed with the Quarkus team.
-- Selecting tests from the classes they touch can miss the test that matters here. A test that expects a 403 never
-  enters the protected method.
+- `--select=affected` uses the `runAffectedTests` tool of dev mode and ran every test for every mutant on Quarkus
+  4.0.2. The tool scans for changed classes, discards the result, and then
+  `TestSupport.runAffectedTestsSynchronously` scans again, finds nothing and falls back to running everything. This is
+  reported in [quarkusio/quarkus#59454](https://github.com/quarkusio/quarkus/issues/59454) with a fix in
+  [quarkusio/quarkus#59455](https://github.com/quarkusio/quarkus/pull/59455).
 - Nothing was run in parallel. Every run used one dev mode JVM.
 
 ## How to repeat
