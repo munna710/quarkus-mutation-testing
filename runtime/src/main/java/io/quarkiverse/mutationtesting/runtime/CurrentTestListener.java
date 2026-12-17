@@ -63,6 +63,7 @@ public class CurrentTestListener implements TestExecutionListener {
 
     @Override
     public void testPlanExecutionFinished(TestPlan testPlan) {
+        System.clearProperty(MutantInvocations.RUN_STARTED_PROPERTY);
         String report = System.clearProperty(MutantInvocations.REPORT_PROPERTY);
         if (report == null) {
             return;

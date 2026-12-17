@@ -74,6 +74,16 @@ class PitXmlReportTest {
     }
 
     @Test
+    void aMutantThatTheLimitOfTheRunLeftOutIsNotStartedAndRanNoTest() {
+        List<Entry> entries = List.of(new Entry(new Mutant(SERVICE, "cancel", "()V",
+                "jakarta.transaction.Transactional", ActiveMutant.ON_METHOD), Status.NOT_RUN, "com.acme.OrderTest"));
+        List<String> coverage = List.of("com.acme.OrderTest\t" + SERVICE + "#cancel\t" + ROLLS_BACK);
+
+        assertThat(PitXmlReport.lines(entries, List.of(), coverage).get(2))
+                .startsWith("<mutation detected='false' status='NOT_STARTED' numberOfTestsRun='0'>");
+    }
+
+    @Test
     void whatIsNotPlainTextInXmlIsEscaped() {
         List<Entry> entries = List.of(new Entry(new Mutant("com.acme.Order", "<init>", "(Ljava/lang/String;)V",
                 "jakarta.validation.constraints.NotBlank", 0), Status.KILLED, "com.acme.OrderTest#rejects('a' & <b>)"));

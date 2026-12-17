@@ -26,4 +26,14 @@ public @interface MutationRun {
      * The file that the report of the run is written to.
      */
     String report();
+
+    /**
+     * The most mutants that the run tries, or {@link RunLimit#NONE}.
+     */
+    int maxMutants() default RunLimit.NONE;
+
+    /**
+     * The milliseconds after which the run tries no further mutant, or {@link RunLimit#NONE}.
+     */
+    long timeBudgetMillis() default RunLimit.NONE;
 }

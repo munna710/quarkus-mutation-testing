@@ -8,8 +8,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,8 +49,9 @@ import io.quarkiverse.mutationtesting.runtime.MutationReport.Status;
  * the report as the test that killed the mutant. The last repetition tells which tests fail when they run
  * again in the same application, whatever the mutant, so that they do not count as kills.
  * <p>
- * The report file and two system properties carry what the test classes found from one class to the
- * next, because test classes that use different test profiles do not share a class loader.
+ * The report file and system properties carry what the test classes found, and when the first of them
+ * started, from one class to the next, because test classes that use different test profiles do not share a
+ * class loader.
  */
 public class MutantInvocations implements ClassTemplateInvocationContextProvider {
 
@@ -63,6 +66,12 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
      * them, one in every line.
      */
     public static final String NON_REPEATABLE_TESTS_FILE = "non-repeatable-tests.txt";
+
+    /**
+     * When the first test class of the run in progress started, as {@link System#nanoTime()} gives it, for
+     * the time budget of the run.
+     */
+    static final String RUN_STARTED_PROPERTY = "io.quarkiverse.mutationtesting.run-started";
 
     /**
      * Ends a run of the tests, so that the next one in the same JVM, as in continuous testing, starts its
@@ -87,7 +96,8 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
     public Stream<ClassTemplateInvocationContext> provideClassTemplateInvocationContexts(ExtensionContext context) {
         Class<?> testClass = context.getRequiredTestClass();
         MutationRun run = AnnotationSupport.findAnnotation(testClass, MutationRun.class).orElseThrow();
-        Repetitions repetitions = new Repetitions(testClass, Path.of(run.report()));
+        Repetitions repetitions = new Repetitions(testClass, Path.of(run.report()),
+                new RunLimit(run.maxMutants(), run.timeBudgetMillis()));
         return StreamSupport.stream(Spliterators.spliteratorUnknownSize(repetitions, Spliterator.ORDERED), false);
     }
 
@@ -96,18 +106,23 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
         private final Class<?> testClass;
         private final Path reportFile;
         private final Path coverageFile;
+        private final RunLimit limit;
+        private final long runStarted;
         private final List<Entry> mutants;
         private final Set<String> failedBeforeTheMutants = ConcurrentHashMap.newKeySet();
         private final Set<String> failedAfterTheMutants = ConcurrentHashMap.newKeySet();
         private final Map<Mutant, Set<String>> failedWithMutant = new LinkedHashMap<>();
         private final Map<String, Set<String>> testsReaching = new HashMap<>();
+        private final List<Mutant> notRun = new ArrayList<>();
         private Deque<Mutant> reached;
         private boolean started;
         private boolean finished;
 
-        Repetitions(Class<?> testClass, Path reportFile) {
+        Repetitions(Class<?> testClass, Path reportFile, RunLimit limit) {
             this.testClass = testClass;
             this.reportFile = reportFile;
+            this.limit = limit;
+            this.runStarted = runStarted();
             this.mutants = mutantsOfTheApplication(testClass);
             this.coverageFile = coverageFile(reportFile);
         }
@@ -120,6 +135,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             if (reached == null) {
                 return false;
             }
+            leaveOutTheMutantsThatAreOverTheTimeBudget();
             return !reached.isEmpty() || (!failedWithMutant.isEmpty() && !finished);
         }
 
@@ -152,6 +168,21 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             };
         }
 
+        /**
+         * JUnit asks whether there is a next repetition when the one before it is over, so this is where
+         * the time that the run took so far is looked at.
+         */
+        private void leaveOutTheMutantsThatAreOverTheTimeBudget() {
+            if (reached.isEmpty() || !limit.isOver((System.nanoTime() - runStarted) / 1_000_000)) {
+                return;
+            }
+            notRun.addAll(reached);
+            reached.clear();
+            if (failedWithMutant.isEmpty()) {
+                report();
+            }
+        }
+
         private void chooseTheMutantsThatTheTestsReached() {
             String nested = testClass.getName() + "$";
             for (String line : readLines(coverageFile)) {
@@ -162,15 +193,36 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                 testsReaching.computeIfAbsent(columns[1], method -> new TreeSet<>())
                         .add(columns.length < 3 ? columns[0] : columns[2]);
             }
-            reached = new ArrayDeque<>();
+            List<Mutant> reachedByTheTests = new ArrayList<>();
             for (Entry entry : mutants) {
                 if (entry.status() != Status.NOT_SWITCHED && testsReaching.containsKey(entry.mutant().method())) {
-                    reached.add(entry.mutant());
+                    reachedByTheTests.add(entry.mutant());
                 }
             }
+            reached = new ArrayDeque<>(limit.within(reachedByTheTests, triedByTheTestClassesBefore()));
+            reachedByTheTests.removeAll(reached);
+            notRun.addAll(reachedByTheTests);
             if (reached.isEmpty()) {
                 report();
             }
+        }
+
+        private Set<Mutant> triedByTheTestClassesBefore() {
+            Set<Mutant> tried = new HashSet<>();
+            synchronized (MutantInvocations.class) {
+                if (limit.maxMutants() == RunLimit.NONE
+                        || !reportFile.toString().equals(System.getProperty(REPORT_PROPERTY))
+                        || !Files.exists(reportFile)) {
+                    return tried;
+                }
+                for (Entry entry : read(reportFile)) {
+                    if (entry.status() == Status.KILLED || entry.status() == Status.SURVIVED
+                            || entry.status() == Status.UNDECIDED) {
+                        tried.add(entry.mutant());
+                    }
+                }
+            }
+            return tried;
         }
 
         private void report() {
@@ -188,6 +240,9 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                     Mutant mutant = failed.getKey();
                     report.add(MutationReport.verdict(mutant, testsReaching.getOrDefault(mutant.method(), Set.of()),
                             failed.getValue(), failedWithoutMutant));
+                }
+                for (Mutant mutant : notRun) {
+                    report.add(MutationReport.notRun(mutant, testsReaching.getOrDefault(mutant.method(), Set.of())));
                 }
                 try {
                     MutationReport.write(reportFile, report.entries());
@@ -294,6 +349,18 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
                 }
                 failedBeforeTheMutants.add(test);
                 throw throwable;
+            }
+        }
+
+        private static long runStarted() {
+            synchronized (MutantInvocations.class) {
+                String started = System.getProperty(RUN_STARTED_PROPERTY);
+                if (started != null) {
+                    return Long.parseLong(started);
+                }
+                long now = System.nanoTime();
+                System.setProperty(RUN_STARTED_PROPERTY, Long.toString(now));
+                return now;
             }
         }
 

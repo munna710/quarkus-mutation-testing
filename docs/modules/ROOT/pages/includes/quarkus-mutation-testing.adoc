@@ -146,6 +146,52 @@ endif::add-copy-button-to-env-var[]
 |list of string
 |
 
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-max-mutants]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-max-mutants[`+++quarkus.mutation-testing.max-mutants+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.max-mutants+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The most mutants that a run of the tests tries. There is no limit when this is not set.
+
+The first mutants that the tests reach are tried, and the other ones that the tests reach are reported as not run. With `0` no mutant is tried and every test runs once, which is enough to list the annotated methods that no test reaches.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_MAX_MUTANTS+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_MAX_MUTANTS+++`
+endif::add-copy-button-to-env-var[]
+--
+|int
+|
+
+a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-time-budget]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-time-budget[`+++quarkus.mutation-testing.time-budget+++`]##
+ifdef::add-copy-button-to-config-props[]
+config_property_copy_button:+++quarkus.mutation-testing.time-budget+++[]
+endif::add-copy-button-to-config-props[]
+
+
+[.description]
+--
+The time, counted from the first test class, after which a run of the tests tries no further mutant. There is no limit when this is not set.
+
+A mutant that is being tried is finished, and the ones that the tests reach and were not tried are reported as not run.
+
+
+ifdef::add-copy-button-to-env-var[]
+Environment variable: env_var_with_copy_button:+++QUARKUS_MUTATION_TESTING_TIME_BUDGET+++[]
+endif::add-copy-button-to-env-var[]
+ifndef::add-copy-button-to-env-var[]
+Environment variable: `+++QUARKUS_MUTATION_TESTING_TIME_BUDGET+++`
+endif::add-copy-button-to-env-var[]
+--
+|link:https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/Duration.html[Duration] link:#duration-note-anchor-quarkus-mutation-testing_quarkus-mutation-testing[icon:question-circle[title=More information about the Duration format]]
+|
+
 a|icon:lock[title=Fixed at build time] [[quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant]] [.property-path]##link:#quarkus-mutation-testing_quarkus-mutation-testing-annotation-mutant[`+++quarkus.mutation-testing.annotation-mutant+++`]##
 ifdef::add-copy-button-to-config-props[]
 config_property_copy_button:+++quarkus.mutation-testing.annotation-mutant+++[]
@@ -169,3 +215,22 @@ endif::add-copy-button-to-env-var[]
 
 |===
 
+ifndef::no-duration-note[]
+[NOTE]
+[id=duration-note-anchor-quarkus-mutation-testing_quarkus-mutation-testing]
+.About the Duration format
+====
+To write duration values, use the standard `java.time.Duration` format.
+See the link:https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/Duration.html#parse(java.lang.CharSequence)[Duration#parse() Java API documentation] for more information.
+
+You can also use a simplified format, starting with a number:
+
+* If the value is only a number, it represents time in seconds.
+* If the value is a number followed by `ms`, it represents time in milliseconds.
+
+In other cases, the simplified format is translated to the `java.time.Duration` format for parsing:
+
+* If the value is a number followed by `h`, `m`, or `s`, it is prefixed with `PT`.
+* If the value is a number followed by `d`, it is prefixed with `P`.
+====
+endif::no-duration-note[]

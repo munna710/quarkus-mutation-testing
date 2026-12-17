@@ -16,8 +16,8 @@ import io.quarkiverse.mutationtesting.runtime.MutationReport.Status;
  * <p>
  * What PIT has and an annotation mutant does not is mapped as follows. The line is the first line of the body
  * of the method. The mutator names the kind of annotation. The index tells the mutants of one method apart.
- * The number of tests is the number of tests that reach the method. A mutant that could not be decided is
- * {@code NOT_STARTED}, and a mutant that cannot be switched is left out.
+ * The number of tests is the number of tests that reach the method. A mutant that could not be decided or
+ * was not run is {@code NOT_STARTED}, and a mutant that cannot be switched is left out.
  */
 public final class PitXmlReport {
 
@@ -65,7 +65,7 @@ public final class PitXmlReport {
             }
             String[] source = sourceOf.get(method);
             boolean killed = entry.status() == Status.KILLED;
-            int tests = entry.status() == Status.NO_COVERAGE ? 0
+            int tests = entry.status() == Status.NO_COVERAGE || entry.status() == Status.NOT_RUN ? 0
                     : testsReaching.getOrDefault(mutant.method(), Set.of()).size();
             lines.add("<mutation detected='" + killed + "' status='" + pitStatus(entry.status())
                     + "' numberOfTestsRun='" + tests + "'>"
@@ -85,7 +85,7 @@ public final class PitXmlReport {
     }
 
     private static String pitStatus(Status status) {
-        return status == Status.UNDECIDED ? "NOT_STARTED" : status.name();
+        return status == Status.UNDECIDED || status == Status.NOT_RUN ? "NOT_STARTED" : status.name();
     }
 
     private static String mutator(String annotation) {

@@ -6,6 +6,7 @@ import java.lang.constant.ClassDesc;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +27,7 @@ import io.quarkiverse.mutationtesting.runtime.MutationRun;
 import io.quarkiverse.mutationtesting.runtime.MutationTestingBuildTimeConfig;
 import io.quarkiverse.mutationtesting.runtime.PitXmlReport;
 import io.quarkiverse.mutationtesting.runtime.RequestTargetProbe;
+import io.quarkiverse.mutationtesting.runtime.RunLimit;
 import io.quarkiverse.mutationtesting.runtime.Switchability;
 import io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionInnerInterceptor;
@@ -47,6 +49,7 @@ import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.GeneratedResourceBuildItem;
 import io.quarkus.deployment.pkg.builditem.OutputTargetBuildItem;
 import io.quarkus.resteasy.reactive.spi.ContainerResponseFilterBuildItem;
+import io.quarkus.runtime.configuration.ConfigurationException;
 import io.smallrye.classfile.Annotation;
 import io.smallrye.classfile.AnnotationElement;
 import io.smallrye.classfile.Attributes;
@@ -135,6 +138,13 @@ class MutationTestingProcessor {
                 String.join("\n", MutationReport.lines(MutationReport.of(mutants).entries()))
                         .getBytes(StandardCharsets.UTF_8)));
 
+        int maxMutants = config.maxMutants().orElse(RunLimit.NONE);
+        if (config.maxMutants().isPresent() && maxMutants < 0) {
+            throw new ConfigurationException("quarkus.mutation-testing.max-mutants must not be negative, but was: "
+                    + maxMutants);
+        }
+        RunLimit limit = new RunLimit(maxMutants,
+                config.timeBudget().map(Duration::toMillis).orElse((long) RunLimit.NONE));
         Path reportDirectory = outputTarget.getOutputDirectory().resolve("mutation-testing").toAbsolutePath();
         String report = reportDirectory.resolve("mutations.tsv").toString();
         try {
@@ -150,7 +160,7 @@ class MutationTestingProcessor {
             }
             transformers.produce(new BytecodeTransformerBuildItem.Builder()
                     .setClassToTransform(quarkusTest.target().asClass().name().toString())
-                    .setInputTransformer((className, original) -> withMutationRun(original, report))
+                    .setInputTransformer((className, original) -> withMutationRun(original, report, limit))
                     .build());
         }
     }
@@ -166,12 +176,14 @@ class MutationTestingProcessor {
         });
     }
 
-    private static byte[] withMutationRun(byte[] original, String report) {
+    private static byte[] withMutationRun(byte[] original, String report, RunLimit limit) {
         ClassFile classFile = ClassFile.of();
         ClassModel model = classFile.parse(original);
         List<Annotation> annotations = new ArrayList<>(model.findAttribute(Attributes.runtimeVisibleAnnotations())
                 .map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of()));
-        annotations.add(Annotation.of(MUTATION_RUN, AnnotationElement.ofString("report", report)));
+        annotations.add(Annotation.of(MUTATION_RUN, AnnotationElement.ofString("report", report),
+                AnnotationElement.ofInt("maxMutants", limit.maxMutants()),
+                AnnotationElement.ofLong("timeBudgetMillis", limit.timeBudgetMillis())));
         return classFile.transformClass(model, ClassTransform
                 .dropping(element -> element instanceof RuntimeVisibleAnnotationsAttribute)
                 .andThen(ClassTransform.endHandler(builder -> builder
