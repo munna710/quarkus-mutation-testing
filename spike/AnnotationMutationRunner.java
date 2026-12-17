@@ -2,6 +2,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.classfile.Annotation;
+import java.lang.classfile.AnnotationValue;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
@@ -68,6 +69,16 @@ public class AnnotationMutationRunner {
             "Ljakarta/annotation/security/DenyAll;",
             "Lio/quarkus/security/Authenticated;",
             "Lio/quarkus/security/PermissionsAllowed;");
+
+    private static final String TRANSACTIONAL = "Ljakarta/transaction/Transactional;";
+
+    private static final List<String> LATER_RESULTS = List.of(
+            "Lio/smallrye/mutiny/Uni;",
+            "Lio/smallrye/mutiny/Multi;",
+            "Ljava/util/concurrent/CompletionStage;",
+            "Ljava/util/concurrent/CompletableFuture;",
+            "Ljava/util/concurrent/Flow$Publisher;",
+            "Lorg/reactivestreams/Publisher;");
 
     private static final String VALID = "Ljakarta/validation/Valid;";
 
@@ -327,31 +338,50 @@ public class AnnotationMutationRunner {
     /**
      * Whether the extension can switch the mutant at run time with the same result as removing the
      * annotation from the class file. The extension identifies a method by its name, so an overloaded
-     * method is left to the other modes. The same goes for a security annotation on a method of a class
-     * that has a security annotation of its own, because the class level check would apply, and for a
-     * constraint declared in an interface or an abstract class, because the validated method is the one
-     * of the implementing class.
+     * method is left to the other modes. So are these cases, where the switch would give another result:
+     * <ul>
+     * <li>a security annotation or {@code @Transactional} on a method of a class that has such an
+     * annotation of its own, because the one of the class would apply;</li>
+     * <li>a constraint declared in an interface or an abstract class, because the validated method is the
+     * one of the implementing class;</li>
+     * <li>{@code @Transactional} with {@code MANDATORY} or {@code NEVER}, which reject the call before the
+     * method, and on a method that returns its result later, such as a {@code Uni}.</li>
+     * </ul>
      */
     private static boolean canBeSwitched(Target target) throws IOException {
-        boolean security = target.parameterIndex < 0 && SWITCHABLE_SECURITY_ANNOTATIONS.contains(target.annotation);
+        boolean onMethod = target.parameterIndex < 0;
+        boolean security = onMethod && SWITCHABLE_SECURITY_ANNOTATIONS.contains(target.annotation);
+        boolean transaction = onMethod && target.annotation.equals(TRANSACTIONAL);
         boolean validation = target.annotation.equals(VALID)
                 || target.annotation.startsWith(CONSTRAINTS) && !target.annotation.contains("$");
-        if (!security && !validation) {
+        if (!security && !transaction && !validation) {
             return false;
         }
         ClassModel model = ClassFile.of().parse(target.classFile);
-        long sameName = model.methods().stream()
-                .filter(method -> method.methodName().stringValue().equals(target.methodName)).count();
-        if (sameName != 1) {
+        List<MethodModel> sameName = model.methods().stream()
+                .filter(method -> method.methodName().stringValue().equals(target.methodName)).toList();
+        if (sameName.size() != 1) {
             return false;
         }
         if (validation) {
             return !model.flags().has(AccessFlag.INTERFACE) && !model.flags().has(AccessFlag.ABSTRACT);
         }
-        return model.findAttribute(java.lang.classfile.Attributes.runtimeVisibleAnnotations())
-                .map(attribute -> attribute.annotations().stream()
-                        .noneMatch(a -> CLASS_LEVEL_SECURITY_ANNOTATIONS.contains(a.className().stringValue())))
-                .orElse(true);
+        List<String> ofClass = model.findAttribute(java.lang.classfile.Attributes.runtimeVisibleAnnotations())
+                .map(attribute -> attribute.annotations().stream().map(a -> a.className().stringValue()).toList())
+                .orElse(List.of());
+        if (security) {
+            return ofClass.stream().noneMatch(CLASS_LEVEL_SECURITY_ANNOTATIONS::contains);
+        }
+        MethodModel method = sameName.get(0);
+        String returnType = method.methodTypeSymbol().returnType().descriptorString();
+        boolean rejectsTheCall = method.findAttribute(java.lang.classfile.Attributes.runtimeVisibleAnnotations())
+                .stream().flatMap(attribute -> attribute.annotations().stream())
+                .filter(a -> a.className().stringValue().equals(TRANSACTIONAL))
+                .flatMap(a -> a.elements().stream())
+                .filter(element -> element.name().stringValue().equals("value"))
+                .anyMatch(element -> element.value() instanceof AnnotationValue.OfEnum type
+                        && List.of("MANDATORY", "NEVER").contains(type.constantName().stringValue()));
+        return !ofClass.contains(TRANSACTIONAL) && !rejectsTheCall && !LATER_RESULTS.contains(returnType);
     }
 
     private static byte[] mutantTestClass(String name, String testClass, String mutant) {
