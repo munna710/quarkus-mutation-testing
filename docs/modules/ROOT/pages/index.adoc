@@ -153,7 +153,8 @@ The results are the ones of that run, so they can be older than the code: the pa
 the report again when it is opened and with *Refresh*.
 
 *Run the mutants* runs all the tests of the application with the mutants, as `mvn test` does with
-`quarkus.mutation-testing.enabled=true`, and shows the results when the run is over. The property does not have to be
+`quarkus.mutation-testing.enabled=true`, and shows the results when the run is over. Each switchable mutant also
+has a *Run* button to try only that mutant again and update its result in the report. The property does not have to be
 set, and continuous testing does not have to be started. The other properties of the extension apply, so a run can be
 kept short with `quarkus.mutation-testing.time-budget` or `quarkus.mutation-testing.max-mutants`.
 

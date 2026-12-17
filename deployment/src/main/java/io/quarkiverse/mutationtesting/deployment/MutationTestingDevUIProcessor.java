@@ -10,6 +10,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import io.quarkiverse.mutationtesting.runtime.Mutant;
+import io.quarkiverse.mutationtesting.runtime.MutantInvocations;
 import io.quarkiverse.mutationtesting.runtime.MutationTestingBuildTimeConfig;
 import io.quarkiverse.mutationtesting.runtime.Switchability;
 import io.quarkus.deployment.IsLocalDevelopment;
@@ -75,7 +76,28 @@ class MutationTestingDevUIProcessor {
                         return CompletableFuture.completedFuture(null);
                     }
                     return CompletableFuture.supplyAsync(() -> {
-                        runTheTestsWithTheMutants(tests.get());
+                        runTheTestsWithTheMutants(tests.get(), null);
+                        return LastRun.read(mutants, report);
+                    }, RUNS);
+                })
+                .build();
+        action.actionBuilder()
+                .methodName("runMutant")
+                .description("Runs the tests of the application with one annotation mutant and updates its result in"
+                        + " the report of the last run, leaving the results of the other mutants as they were. It does"
+                        + " not need continuous testing to be started.")
+                .parameter("mutant", "The name of the mutant to try, as getMutants returns it.")
+                .function(params -> {
+                    String mutant = params.get("mutant");
+                    if (mutant == null || mutant.isBlank() || !isSwitchable(mutants, mutant)) {
+                        return CompletableFuture.completedFuture(null);
+                    }
+                    Optional<TestSupport> tests = TestSupport.instance();
+                    if (tests.isEmpty()) {
+                        return CompletableFuture.completedFuture(null);
+                    }
+                    return CompletableFuture.supplyAsync(() -> {
+                        runTheTestsWithTheMutants(tests.get(), mutant);
                         return LastRun.read(mutants, report);
                     }, RUNS);
                 })
@@ -83,24 +105,44 @@ class MutationTestingDevUIProcessor {
         actions.produce(action);
     }
 
+    private static boolean isSwitchable(Map<Mutant, Switchability> mutants, String name) {
+        for (Map.Entry<Mutant, Switchability> entry : mutants.entrySet()) {
+            if (entry.getValue() == Switchability.SWITCHABLE && name.equals(entry.getKey().name())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * The application of the tests is built again for every run, in this JVM, so a system property is what
      * switches the mutants on for this run and for no other.
      */
-    private static void runTheTestsWithTheMutants(TestSupport tests) {
+    private static void runTheTestsWithTheMutants(TestSupport tests, String onlyMutant) {
         if (RuntimeUpdatesProcessor.INSTANCE != null) {
             RuntimeUpdatesProcessor.INSTANCE.checkForChangedClassesForTests();
         }
-        String before = System.getProperty(ENABLED);
+        String beforeEnabled = System.getProperty(ENABLED);
+        String beforeOnlyMutant = System.getProperty(MutantInvocations.ONLY_MUTANT_PROPERTY);
         System.setProperty(ENABLED, "true");
+        if (onlyMutant == null) {
+            System.clearProperty(MutantInvocations.ONLY_MUTANT_PROPERTY);
+        } else {
+            System.setProperty(MutantInvocations.ONLY_MUTANT_PROPERTY, onlyMutant);
+        }
         try {
             tests.runAllTestsSynchronously();
         } finally {
-            if (before == null) {
-                System.clearProperty(ENABLED);
-            } else {
-                System.setProperty(ENABLED, before);
-            }
+            restoreProperty(ENABLED, beforeEnabled);
+            restoreProperty(MutantInvocations.ONLY_MUTANT_PROPERTY, beforeOnlyMutant);
+        }
+    }
+
+    private static void restoreProperty(String key, String value) {
+        if (value == null) {
+            System.clearProperty(key);
+        } else {
+            System.setProperty(key, value);
         }
     }
 

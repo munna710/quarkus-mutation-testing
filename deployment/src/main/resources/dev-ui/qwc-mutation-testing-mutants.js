@@ -106,13 +106,15 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
 
     static properties = {
         _lastRun: { state: true },
-        _running: { state: true }
+        _running: { state: true },
+        _runningMutant: { state: true }
     };
 
     constructor() {
         super();
         this._lastRun = null;
         this._running = false;
+        this._runningMutant = null;
     }
 
     connectedCallback() {
@@ -161,6 +163,9 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
                 <vaadin-grid-column header="Detail" flex-grow="1"
                     ${columnBodyRenderer(this._renderDetail, [])}>
                 </vaadin-grid-column>
+                <vaadin-grid-column width="7em" flex-grow="0"
+                    ${columnBodyRenderer((mutant) => this._renderActions(mutant), [this._running])}>
+                </vaadin-grid-column>
             </vaadin-grid>`;
     }
 
@@ -169,9 +174,18 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
      * of the report tells whether there are new results.
      */
     _run() {
+        this._executeRun(() => this.jsonRpc.runMutants(), null);
+    }
+
+    _runMutant(mutant) {
+        this._executeRun(() => this.jsonRpc.runMutant({ mutant: mutant.name }), mutant.name);
+    }
+
+    _executeRun(call, runningMutant) {
         const before = this._lastRun.writtenAt;
         this._running = true;
-        this.jsonRpc.runMutants().then(response => {
+        this._runningMutant = runningMutant;
+        call().then(response => {
             if (!response.result) {
                 notifier.showErrorMessage('The tests cannot be run from here.');
                 return;
@@ -184,12 +198,15 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
             notifier.showErrorMessage('The run of the tests failed. The log says why.');
         }).finally(() => {
             this._running = false;
+            this._runningMutant = null;
         });
     }
 
     _renderLastRun() {
         if (this._running) {
-            return html`The tests are running with the mutants. The results come when all of them are over.`;
+            return this._runningMutant
+                ? html`The tests are running with one mutant. The result comes when they are over.`
+                : html`The tests are running with the mutants. The results come when all of them are over.`;
         }
         if (!this._lastRun.writtenAt) {
             return html`No run of the tests tried the mutants yet. Run them here, or run the tests with
@@ -227,6 +244,17 @@ export class QwcMutationTestingMutants extends QwcHotReloadElement {
             return html``;
         }
         return html`<span class="detail" title="${mutant.detail}">${mutant.detail.split('; ').map(withoutPackage).join(', ')}</span>`;
+    }
+
+    _renderActions(mutant) {
+        if (mutant.result === 'NOT_SWITCHED') {
+            return html``;
+        }
+        return html`<vaadin-button theme="small tertiary-inline" ?disabled="${this._running}"
+                @click="${() => this._runMutant(mutant)}">
+            <vaadin-icon icon="font-awesome-solid:play" slot="prefix"></vaadin-icon>
+            Run
+        </vaadin-button>`;
     }
 }
 customElements.define('qwc-mutation-testing-mutants', QwcMutationTestingMutants);
