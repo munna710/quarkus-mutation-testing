@@ -9,6 +9,7 @@ import java.lang.classfile.MethodModel;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.attribute.RuntimeVisibleParameterAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
+import java.lang.reflect.AccessFlag;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.net.URI;
@@ -67,6 +68,10 @@ public class AnnotationMutationRunner {
             "Ljakarta/annotation/security/DenyAll;",
             "Lio/quarkus/security/Authenticated;",
             "Lio/quarkus/security/PermissionsAllowed;");
+
+    private static final String VALID = "Ljakarta/validation/Valid;";
+
+    private static final String CONSTRAINTS = "Ljakarta/validation/constraints/";
 
     private static final List<String> CLASS_LEVEL_SECURITY_ANNOTATIONS = List.of(
             "Ljakarta/annotation/security/RolesAllowed;",
@@ -252,7 +257,8 @@ public class AnnotationMutationRunner {
                 String name = testClass.substring(0, dot + 1)
                         + String.format("Mutant%04d", mutantClasses.size()) + testClass.substring(dot + 1);
                 String mutant = mutated + "#" + target.methodName + ":"
-                        + target.annotation.substring(1, target.annotation.length() - 1).replace('/', '.');
+                        + target.annotation.substring(1, target.annotation.length() - 1).replace('/', '.')
+                        + (target.parameterIndex < 0 ? "" : "@" + target.parameterIndex);
                 Path file = testClasses.resolve(name.replace('.', '/') + ".class");
                 Files.write(file, mutantTestClass(name, testClass, mutant));
                 generated.add(file);
@@ -320,22 +326,32 @@ public class AnnotationMutationRunner {
 
     /**
      * Whether the extension can switch the mutant at run time with the same result as removing the
-     * annotation from the class file. The extension identifies a method by its name and applies the
-     * check of a method without a security annotation, so an overloaded method and a method of a class
-     * that has a security annotation of its own are left to the other modes.
+     * annotation from the class file. The extension identifies a method by its name, so an overloaded
+     * method is left to the other modes. The same goes for a security annotation on a method of a class
+     * that has a security annotation of its own, because the class level check would apply, and for a
+     * constraint declared in an interface or an abstract class, because the validated method is the one
+     * of the implementing class.
      */
     private static boolean canBeSwitched(Target target) throws IOException {
-        if (target.parameterIndex >= 0 || !SWITCHABLE_SECURITY_ANNOTATIONS.contains(target.annotation)) {
+        boolean security = target.parameterIndex < 0 && SWITCHABLE_SECURITY_ANNOTATIONS.contains(target.annotation);
+        boolean validation = target.annotation.equals(VALID)
+                || target.annotation.startsWith(CONSTRAINTS) && !target.annotation.contains("$");
+        if (!security && !validation) {
             return false;
         }
         ClassModel model = ClassFile.of().parse(target.classFile);
         long sameName = model.methods().stream()
                 .filter(method -> method.methodName().stringValue().equals(target.methodName)).count();
-        boolean securedClass = model.findAttribute(java.lang.classfile.Attributes.runtimeVisibleAnnotations())
+        if (sameName != 1) {
+            return false;
+        }
+        if (validation) {
+            return !model.flags().has(AccessFlag.INTERFACE) && !model.flags().has(AccessFlag.ABSTRACT);
+        }
+        return model.findAttribute(java.lang.classfile.Attributes.runtimeVisibleAnnotations())
                 .map(attribute -> attribute.annotations().stream()
-                        .anyMatch(a -> CLASS_LEVEL_SECURITY_ANNOTATIONS.contains(a.className().stringValue())))
-                .orElse(false);
-        return sameName == 1 && !securedClass;
+                        .noneMatch(a -> CLASS_LEVEL_SECURITY_ANNOTATIONS.contains(a.className().stringValue())))
+                .orElse(true);
     }
 
     private static byte[] mutantTestClass(String name, String testClass, String mutant) {

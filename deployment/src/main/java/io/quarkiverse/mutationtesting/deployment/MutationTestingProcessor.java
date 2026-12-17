@@ -28,6 +28,7 @@ class MutationTestingProcessor {
 
     private static final String FEATURE = "mutation-testing";
     private static final String SWITCHABLE_SECURITY_CHECK_STORAGE = "io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage";
+    private static final String SWITCHABLE_VALIDATOR = "io.quarkiverse.mutationtesting.runtime.SwitchableValidator";
 
     @BuildStep
     FeatureBuildItem feature() {
@@ -47,6 +48,14 @@ class MutationTestingProcessor {
         if (capabilities.isPresent(Capability.SECURITY)) {
             additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
                     .addBeanClass(SWITCHABLE_SECURITY_CHECK_STORAGE).build());
+        }
+    }
+
+    @BuildStep(onlyIf = IsTest.class)
+    void makeValidationSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
+        if (capabilities.isPresent(Capability.HIBERNATE_VALIDATOR)) {
+            additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
+                    .addBeanClass(SWITCHABLE_VALIDATOR).build());
         }
     }
 
