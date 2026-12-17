@@ -37,6 +37,10 @@ what a run costs.
 [spike/](spike/README.md) has the script the idea was first tried with, and
 [the measurements](spike/hot-jvm-measurements.md) made with it.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test, and contribute to the extension.
+
 ## License
 
 Apache License 2.0.
