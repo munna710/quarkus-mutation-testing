@@ -55,9 +55,10 @@ annotation). No test calls it without a token or with another role.
 
 ## Time per mutant
 
-Starting Maven for every mutant costs 8 to 17 seconds per mutant. Inside one dev mode JVM the same mutants take 0.5 to
-2.6 seconds, and about 1 second on an application with 900 tests when only the test class of the mutated resource
-runs. The applications were generated for the measurement, see
+Starting Maven for every mutant costs about as much as a normal run of the tests, 8 to 17 seconds per mutant on the
+applications measured. Inside one dev mode JVM a mutant costs 5% to 10% of a normal run, which is 0.5 to 1.5 seconds
+when only the test class of the mutated resource runs. Applying one mutant per class at the same time brought 500
+mutants down to 18 seconds on a generated application. The applications were generated for the measurement, see
 [spike/hot-jvm-measurements.md](spike/hot-jvm-measurements.md) for the method, the numbers and what they do not show.
 
 ## Limitations

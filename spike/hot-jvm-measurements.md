@@ -55,18 +55,90 @@ test written for it) and no run ended in error. In total about 1100 mutants were
 
 ## The same run on GitHub Actions
 
-The `Mutation spike` workflow runs the sample module and a generated application with 40 domains on an
-`ubuntu-latest` runner, and fails when the result is not the expected one. One run, on 2026-12-16:
+The `Mutation spike` workflow runs the sample module and generated applications with 40, 100 and 200 domains on
+`ubuntu-latest` runners, and fails when the result is not the expected one. Median time per mutant in the run of
+2026-12-17:
 
-| Application | Mutants | Mode | Median per mutant | Mutants in total |
+| Application | Tests | Mutants | `maven`, all tests | `dev`, all tests | `dev`, one test class |
+|---|---|---|---|---|---|
+| 40 domains | 360 | 200 | 12.2 s | 1.3 s | 0.65 s |
+| 100 domains | 900 | 500 | 12.6 s | 2.2 s | 0.93 s |
+| 200 domains | 1800 | 1000 | 15.2 s | 4.1 s | 1.5 s |
+
+`dev`, one test class, is a full run. `maven` is a sample of 5 mutants and `dev`, all tests, a sample of 25. Every run
+reported the expected result (three killed and two survived per domain, no error). The run before this one gave 0.41 s,
+0.89 s and 1.7 s for the last column, so two runs on these runners differ by up to about 60% on the small
+application and about 10% on the large one.
+
+The first attempt of an earlier run failed before any mutant ran, because Maven Central answered 429 while dev mode
+downloaded `quarkus-devui`. Dev mode needs dependencies that the normal build does not download.
+
+## Compared with a normal run of the tests
+
+The runner also times one `mvn surefire:test` of the module without mutants and compares the whole mutation run with
+it, the start of dev mode and the baseline run included. Same run on GitHub Actions, `dev` with one test class:
+
+| Application | Normal run | Mutation run | Time | Test executions |
 |---|---|---|---|---|
-| `integration-tests` | 3 | `dev`, all tests | 0.41 s | 1 s |
-| 40 domains | 200 | `dev`, one test class | 0.54 s | 108 s |
-| 40 domains | 5, sampled | `maven`, all tests | 9.8 s | 49 s |
+| 40 domains, 200 mutants | 360 tests in 12.2 s | 149 s | 12 times | 1800, 5 times |
+| 100 domains, 500 mutants | 900 tests in 13.1 s | 493 s | 38 times | 4500, 5 times |
+| 200 domains, 1000 mutants | 1800 tests in 15.3 s | 1551 s | 102 times | 9000, 5 times |
 
-The result was the expected one (120 killed, 80 survived, no error). The first attempt of that run failed before any
-mutant ran, because Maven Central answered 429 while dev mode downloaded `quarkus-devui`. Dev mode needs dependencies
-that the normal build does not download.
+One mutant costs 5% to 10% of a normal run of the tests (0.65 s of 12.2 s, 1.5 s of 15.3 s). With one Maven build for
+every mutant it costs about 100% (12.2 s of 12.2 s, 15.2 s of 15.3 s).
+
+The cost of the whole application grows faster than the application. Twice the classes means twice the mutants, and
+every mutant also costs about twice as much, because the application is restarted for every mutant.
+
+## Where the time of one mutant goes
+
+A 40 second Java Flight Recorder profile of the dev mode JVM was taken while it ran mutants of the 100 domain
+application with one test class per mutant. The share of time was estimated from the 10 ms intervals in which each
+phase had a running thread:
+
+| Phase | Share |
+|---|---|
+| Augmentation (build steps) | about 66% |
+| Test discovery | about 24% |
+| Start of the application | about 5% |
+| Running the tests | about 2.5% |
+
+The build steps with the most samples were `ResteasyReactiveProcessor`, `ArcProcessor`, `ApplicationArchiveBuildStep`
+and `ConfigGenerationBuildStep`. In the discovery phase the samples were in the annotation scan of JUnit and in
+reading Jandex indexes, also when a single test class was asked for. This is one profile, read from stack samples,
+and 37% of the intervals had no running Java thread at all.
+
+## Mutants of a few classes
+
+`--include` limits the mutants to the classes that match a pattern, as a pull request that changes two classes would.
+On the 100 domain application, on the desktop machine:
+
+| Mutants | Mutant time | Start of dev mode and baseline | Whole run | Normal run |
+|---|---|---|---|---|
+| 10 (6 killed, 4 survived) | 11 s | 32 s | 44 s | 900 tests in 19.4 s |
+
+The whole run is 2.3 times a normal run, and most of it is the fixed cost. The baseline still runs every test twice,
+which is not needed when only a few test classes are going to be used.
+
+## One restart for many mutants
+
+`--batch` applies one mutant per class at the same time and runs all the tests once. A mutant is killed when a test of
+the test class named after its class fails. The generated applications have five mutants per class, so the whole
+application needs five restarts. On the desktop machine:
+
+| Application | Mutants | One at a time, one test class | Batches | Whole run with batches | Normal run |
+|---|---|---|---|---|---|
+| 40 domains | 200 | 131 s | 10 s | 37 s | 360 tests in 14.8 s |
+| 100 domains | 500 | 579 s | 18 s | 48 s | 900 tests in 19.8 s |
+
+The whole run is about 2.4 times a normal run. All 200 and all 500 mutants got the same verdict as when they ran one
+at a time.
+
+This works this well because the classes of the generated applications do not depend on each other and the naming
+convention says which mutant a failing test belongs to. In a real application two mutants of the same batch can
+affect the same test, and saying which mutant a failing test killed needs coverage data. A failing test that belongs
+to no mutant of the batch makes the runner report the batch as an error. Running such a batch again one mutant at a
+time is not implemented.
 
 ## What this shows
 
@@ -105,7 +177,7 @@ that the normal build does not download.
   read in the code and matches what was measured, but it was not confirmed with the Quarkus team.
 - Selecting tests from the classes they touch can miss the test that matters here. A test that expects a 403 never
   enters the protected method.
-- Mutants ran one at a time. Nothing was run in parallel.
+- Nothing was run in parallel. Every run used one dev mode JVM.
 
 ## How to repeat
 
@@ -114,6 +186,8 @@ java spike/ScaleAppGenerator.java /tmp/scale-app 40
 (cd /tmp/scale-app && mvn test)
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --select=sibling --csv=/tmp/dev.csv
 java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=maven --sample=5 --csv=/tmp/maven.csv
+java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --batch
+java spike/AnnotationMutationRunner.java /tmp/scale-app --mode=dev --select=sibling '--include=Domain00[01]Resource'
 ```
 
 In `dev` mode the application listens on port 18080 and the tests on 18081, and `--port` changes both. In `maven`
