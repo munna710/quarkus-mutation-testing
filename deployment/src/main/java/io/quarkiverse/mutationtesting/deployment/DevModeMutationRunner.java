@@ -50,21 +50,22 @@ final class DevModeMutationRunner {
     private DevModeMutationRunner() {
     }
 
-    static CompletableFuture<LastRun> runAllAsync(TestSupport tests, Map<Mutant, Switchability> mutants, Path report) {
+    static CompletableFuture<LastRun> runAllAsync(TestSupport tests, Map<Mutant, Switchability> mutants,
+            Map<Mutant, String> suppressed, Path report) {
         return CompletableFuture.supplyAsync(() -> {
             runTheTestsWithTheMutants(tests, null, null, null);
-            return LastRun.read(mutants, report);
+            return LastRun.read(mutants, suppressed, report);
         }, RUNS);
     }
 
-    static CompletableFuture<LastRun> runOneMutantAsync(TestSupport tests, Map<Mutant, Switchability> mutants, Path report,
-            String mutant) {
-        if (mutant == null || mutant.isBlank() || !isSwitchable(mutants, mutant)) {
+    static CompletableFuture<LastRun> runOneMutantAsync(TestSupport tests, Map<Mutant, Switchability> mutants,
+            Map<Mutant, String> suppressed, Path report, String mutant) {
+        if (mutant == null || mutant.isBlank() || !isRunnable(mutants, suppressed, mutant)) {
             return CompletableFuture.completedFuture(null);
         }
         return CompletableFuture.supplyAsync(() -> {
             runTheTestsWithTheMutants(tests, mutant, null, null);
-            return LastRun.read(mutants, report);
+            return LastRun.read(mutants, suppressed, report);
         }, RUNS);
     }
 
@@ -122,9 +123,10 @@ final class DevModeMutationRunner {
         return matched;
     }
 
-    private static boolean isSwitchable(Map<Mutant, Switchability> mutants, String name) {
+    private static boolean isRunnable(Map<Mutant, Switchability> mutants, Map<Mutant, String> suppressed, String name) {
         for (Map.Entry<Mutant, Switchability> entry : mutants.entrySet()) {
-            if (entry.getValue() == Switchability.SWITCHABLE && name.equals(entry.getKey().name())) {
+            if (entry.getValue() == Switchability.SWITCHABLE && !suppressed.containsKey(entry.getKey())
+                    && name.equals(entry.getKey().name())) {
                 return true;
             }
         }

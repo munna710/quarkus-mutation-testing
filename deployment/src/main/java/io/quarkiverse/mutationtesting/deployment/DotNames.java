@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 
 import org.jboss.jandex.DotName;
 
+import io.quarkiverse.mutationtesting.SuppressMutant;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactional;
 import io.quarkus.security.Authenticated;
 import io.quarkus.security.PermissionsAllowed;
@@ -31,6 +32,9 @@ final class DotNames {
     static final DotName SWITCHABLE_TRANSACTIONAL = DotName.createSimple(SwitchableTransactional.class);
 
     static final DotName VALID = DotName.createSimple(Valid.class);
+
+    static final DotName SUPPRESS_MUTANT = DotName.createSimple(SuppressMutant.class);
+    static final DotName SUPPRESS_MUTANT_LIST = DotName.createSimple(SuppressMutant.List.class);
 
     static final DotName UNI = DotName.createSimple(Uni.class);
     static final DotName MULTI = DotName.createSimple(Multi.class);

@@ -264,6 +264,7 @@ public class MutantInvocations implements ClassTemplateInvocationContextProvider
             List<Mutant> reachedByTheTests = new ArrayList<>();
             for (Entry entry : mutants) {
                 if (entry.status() != Status.NOT_SWITCHED
+                        && entry.status() != Status.SUPPRESSED
                         && isSelected(entry.mutant())
                         && testsReaching.containsKey(entry.mutant().method())
                         && !killed.contains(entry.mutant())) {

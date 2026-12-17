@@ -47,6 +47,11 @@ public record MutantDetails(
 
     static MutantDetails find(Map<Mutant, Switchability> mutants, Path reportDirectory, Path projectDirectory,
             Function<String, byte[]> classFile, String mutantName) {
+        return find(mutants, Map.of(), reportDirectory, projectDirectory, classFile, mutantName);
+    }
+
+    static MutantDetails find(Map<Mutant, Switchability> mutants, Map<Mutant, String> suppressed, Path reportDirectory,
+            Path projectDirectory, Function<String, byte[]> classFile, String mutantName) {
         if (mutantName == null || mutantName.isBlank()) {
             return null;
         }
@@ -61,7 +66,8 @@ public record MutantDetails(
             return null;
         }
         Mutant mutant = match.getKey();
-        MutantResult lastResult = LastRun.read(Map.of(mutant, match.getValue()), reportDirectory.resolve("mutations.tsv"))
+        MutantResult lastResult = LastRun
+                .read(Map.of(mutant, match.getValue()), suppressed, reportDirectory.resolve("mutations.tsv"))
                 .mutants().get(0);
         MethodSource methodSource = MutantSources.locate(mutant, classFile);
         SourceLocation sourceLocation = new SourceLocation(

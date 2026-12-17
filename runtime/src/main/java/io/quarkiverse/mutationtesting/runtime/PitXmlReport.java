@@ -60,7 +60,7 @@ public final class PitXmlReport {
             Mutant mutant = entry.mutant();
             String method = mutant.className() + '\t' + mutant.methodName() + '\t' + mutant.methodDescriptor();
             int index = mutantsOfMethod.merge(method, 1, Integer::sum) - 1;
-            if (entry.status() == Status.NOT_SWITCHED) {
+            if (entry.status() == Status.NOT_SWITCHED || entry.status() == Status.SUPPRESSED) {
                 continue;
             }
             String[] source = sourceOf.get(method);

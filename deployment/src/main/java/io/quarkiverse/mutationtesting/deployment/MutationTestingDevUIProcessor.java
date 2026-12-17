@@ -41,6 +41,8 @@ class MutationTestingDevUIProcessor {
             BuildProducer<BuildTimeActionBuildItem> actions) {
         Map<Mutant, Switchability> mutants = MutantDiscovery.mutants(archives.getRootArchive().getIndex(),
                 MutantSelection.of(config));
+        Map<Mutant, String> suppressed = MutantSuppressions.find(archives.getRootArchive().getIndex(), mutants.keySet(),
+                config);
         Path reportDirectory = MutationTestingProcessor.reportDirectory(config, outputTarget);
         Path report = reportDirectory.resolve("mutations.tsv");
         Path projectDirectory = outputTarget.getOutputDirectory().toAbsolutePath().getParent();
@@ -58,8 +60,8 @@ class MutationTestingDevUIProcessor {
                 .methodName("getMutants")
                 .description("Lists the annotation mutants of the application, each with the result of the last run of"
                         + " the tests with quarkus.mutation-testing.enabled=true: KILLED, SURVIVED, UNDECIDED, NOT_RUN,"
-                        + " NO_COVERAGE, NOT_SWITCHED, or no result when no run tried it.")
-                .function(ignored -> LastRun.read(mutants, report))
+                        + " NO_COVERAGE, NOT_SWITCHED, SUPPRESSED, or no result when no run tried it.")
+                .function(ignored -> LastRun.read(mutants, suppressed, report))
                 .enableMcpFunctionByDefault()
                 .build();
         action.actionBuilder()
@@ -67,7 +69,7 @@ class MutationTestingDevUIProcessor {
                 .description("Returns the source location, removed annotation, last result, and reaching test classes"
                         + " with their source locations for one annotation mutant.")
                 .parameter("mutant", "The name of the mutant, as getMutants returns it.")
-                .function(params -> MutantDetails.find(mutants, reportDirectory, projectDirectory,
+                .function(params -> MutantDetails.find(mutants, suppressed, reportDirectory, projectDirectory,
                         className -> MutationTestingProcessor.classFile(archives.getRootArchive(), className),
                         params.get("mutant")))
                 .enableMcpFunctionByDefault()
@@ -82,7 +84,7 @@ class MutationTestingDevUIProcessor {
                     if (tests.isEmpty()) {
                         return CompletableFuture.completedFuture(null);
                     }
-                    return DevModeMutationRunner.runAllAsync(tests.get(), mutants, report);
+                    return DevModeMutationRunner.runAllAsync(tests.get(), mutants, suppressed, report);
                 })
                 .enableMcpFunctionByDefault()
                 .build();
@@ -97,7 +99,8 @@ class MutationTestingDevUIProcessor {
                     if (tests.isEmpty()) {
                         return CompletableFuture.completedFuture(null);
                     }
-                    return DevModeMutationRunner.runOneMutantAsync(tests.get(), mutants, report, params.get("mutant"));
+                    return DevModeMutationRunner.runOneMutantAsync(tests.get(), mutants, suppressed, report,
+                            params.get("mutant"));
                 })
                 .enableMcpFunctionByDefault()
                 .build();
@@ -117,9 +120,11 @@ class MutationTestingDevUIProcessor {
             ApplicationArchivesBuildItem archives) {
         Map<Mutant, Switchability> mutants = MutantDiscovery.mutants(archives.getRootArchive().getIndex(),
                 MutantSelection.of(config));
+        Map<Mutant, String> suppressed = MutantSuppressions.find(archives.getRootArchive().getIndex(), mutants.keySet(),
+                config);
         Set<String> switchableClasses = new LinkedHashSet<>();
         for (Map.Entry<Mutant, Switchability> entry : mutants.entrySet()) {
-            if (entry.getValue() == Switchability.SWITCHABLE) {
+            if (entry.getValue() == Switchability.SWITCHABLE && !suppressed.containsKey(entry.getKey())) {
                 switchableClasses.add(entry.getKey().className());
             }
         }

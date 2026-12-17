@@ -38,11 +38,16 @@ public record LastRun(String writtenAt, List<MutantResult> mutants) {
      * @param report the file that the last run wrote, which may not exist
      */
     static LastRun read(Map<Mutant, Switchability> mutants, Path report) {
+        return read(mutants, Map.of(), report);
+    }
+
+    static LastRun read(Map<Mutant, Switchability> mutants, Map<Mutant, String> suppressed, Path report) {
         if (!Files.isRegularFile(report)) {
-            return of(mutants, List.of(), null);
+            return of(mutants, suppressed, List.of(), null);
         }
         try {
-            return of(mutants, MutationReport.read(report), Files.getLastModifiedTime(report).toInstant().toString());
+            return of(mutants, suppressed, MutationReport.read(report),
+                    Files.getLastModifiedTime(report).toInstant().toString());
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read the mutation report " + report, e);
         }
@@ -54,6 +59,11 @@ public record LastRun(String writtenAt, List<MutantResult> mutants) {
      *        application
      */
     static LastRun of(Map<Mutant, Switchability> mutants, List<Entry> report, String writtenAt) {
+        return of(mutants, Map.of(), report, writtenAt);
+    }
+
+    static LastRun of(Map<Mutant, Switchability> mutants, Map<Mutant, String> suppressed, List<Entry> report,
+            String writtenAt) {
         Map<Mutant, Entry> known = new HashMap<>();
         for (Entry entry : report) {
             known.put(entry.mutant(), entry);
@@ -62,12 +72,16 @@ public record LastRun(String writtenAt, List<MutantResult> mutants) {
         for (Map.Entry<Mutant, Switchability> found : mutants.entrySet()) {
             Mutant mutant = found.getKey();
             Entry entry = known.get(mutant);
+            String suppressedReason = suppressed.get(mutant);
             String result = null;
             String detail = "";
-            if (found.getValue() != Switchability.SWITCHABLE) {
+            if (suppressedReason != null) {
+                result = Status.SUPPRESSED.name();
+                detail = suppressedReason;
+            } else if (found.getValue() != Switchability.SWITCHABLE) {
                 result = Status.NOT_SWITCHED.name();
                 detail = found.getValue().reason();
-            } else if (entry != null && entry.status() != Status.NOT_SWITCHED) {
+            } else if (entry != null && entry.status() != Status.NOT_SWITCHED && entry.status() != Status.SUPPRESSED) {
                 result = entry.status().name();
                 detail = entry.detail();
             }

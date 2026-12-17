@@ -204,6 +204,31 @@ reported as without coverage.
 
 The xref:config-reference.adoc[configuration reference] describes every property.
 
+[[suppressing]]
+== Suppressing mutants
+
+When a mutant is known to be equivalent or intentional, suppress it with `@SuppressMutant` on the method or class:
+
+[source,java]
+----
+@Transactional
+@SuppressMutant(annotations = "Transactional", reason = "read-only query")
+public List<Order> list() {
+    return Order.listAll();
+}
+----
+
+You can also suppress mutants in configuration:
+
+[source,properties]
+----
+quarkus.mutation-testing.suppress.read-only.target=OrderService#list:Transactional
+quarkus.mutation-testing.suppress.read-only.reason=read-only query
+----
+
+Suppressed mutants are listed in the report with their reason (`SUPPRESSED`) and are excluded from `fail-under` and
+`fail-on-uncovered` thresholds.
+
 [[changed-only]]
 == Mutating only what changed
 
