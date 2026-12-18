@@ -19,7 +19,8 @@ public enum Switchability {
     OVERLOADED_METHOD("the class has more than one method with this name"),
 
     /**
-     * The class has an annotation of the same kind, which would apply once the one of the method is gone.
+     * The class has an annotation of the same kind, which would apply once the one of the method is gone and
+     * which the switch cannot apply: {@code @Transactional}, or a security annotation that asks for a permission.
      */
     SAME_KIND_ON_CLASS("the class has an annotation of the same kind"),
 

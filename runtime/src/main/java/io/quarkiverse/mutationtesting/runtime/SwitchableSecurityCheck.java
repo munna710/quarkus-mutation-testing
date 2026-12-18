@@ -10,9 +10,8 @@ import io.smallrye.mutiny.Uni;
 
 /**
  * The security check of one method, skipped while the mutant that removes the security annotation of
- * that method is active. It is meant for a method whose class has no security annotation of its own. The check that applies to
- * methods without a security annotation, when the
- * application configures one, is applied instead.
+ * that method is active. The check of the annotation of its class is applied instead, and when the class has
+ * none, the check that the application configures for methods without a security annotation, if any.
  */
 final class SwitchableSecurityCheck implements SecurityCheck {
 

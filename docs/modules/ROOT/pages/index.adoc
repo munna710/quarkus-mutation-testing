@@ -329,11 +329,16 @@ The extension takes away, one at a time:
 It leaves alone annotations on a class or on a field, constraints of other packages, the classes of the
 dependencies of the application and the test classes.
 
+When the class of the method carries `@RolesAllowed`, `@DenyAll`, `@PermitAll` or `@Authenticated`, that annotation
+applies to the method while its own is taken away, as it would if the annotation had been deleted. A test that only
+checks that an anonymous caller is rejected does not kill such a mutant when the class rejects that caller too.
+
 Some mutants are found and reported as not switched, because switching the annotation off in the running application
 would not behave like deleting it:
 
 * the class has more than one method with the same name,
-* the class carries an annotation of the same kind, which would apply to the method once its own is gone,
+* the class carries `@Transactional` or `@PermissionsAllowed`, which would apply to the method once its own
+  annotation is gone,
 * a constraint is declared in an interface or in an abstract class,
 * `@Transactional` with `MANDATORY` or `NEVER`, which rejects a call instead of starting a transaction,
 * a transactional method returns its result later, for example as a `Uni`.

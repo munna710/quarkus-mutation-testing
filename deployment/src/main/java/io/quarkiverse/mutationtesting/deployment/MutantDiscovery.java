@@ -36,14 +36,6 @@ final class MutantDiscovery {
             DotNames.AUTHENTICATED,
             DotNames.PERMISSIONS_ALLOWED);
 
-    private static final Set<DotName> SECURITY_ON_CLASS = Set.of(
-            DotNames.ROLES_ALLOWED,
-            DotNames.DENY_ALL,
-            DotNames.PERMIT_ALL,
-            DotNames.AUTHENTICATED,
-            DotNames.PERMISSIONS_ALLOWED,
-            DotNames.PERMISSIONS_ALLOWED_LIST);
-
     private static final Set<String> TRANSACTION_TYPES_THAT_REJECT_THE_CALL = Set.of(
             Transactional.TxType.MANDATORY.name(),
             Transactional.TxType.NEVER.name());
@@ -168,7 +160,7 @@ final class MutantDiscovery {
                     : Switchability.SWITCHABLE;
         }
         if (security) {
-            return hasAnyOf(declaring, SECURITY_ON_CLASS) ? Switchability.SAME_KIND_ON_CLASS : Switchability.SWITCHABLE;
+            return ClassSecurity.asksForAPermission(declaring) ? Switchability.SAME_KIND_ON_CLASS : Switchability.SWITCHABLE;
         }
         if (hasAnyOf(declaring, Set.of(DotNames.TRANSACTIONAL))) {
             return Switchability.SAME_KIND_ON_CLASS;
