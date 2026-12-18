@@ -20,24 +20,9 @@ public enum Switchability {
 
     /**
      * The class has an annotation of the same kind, which would apply once the one of the method is gone and
-     * which the switch cannot apply: {@code @Transactional}, or a security annotation that asks for a permission.
+     * which the switch cannot apply: a security annotation that asks for a permission.
      */
-    SAME_KIND_ON_CLASS("the class has an annotation of the same kind"),
-
-    /**
-     * A constraint declared in an interface or an abstract class is reported for the implementing class.
-     */
-    DECLARED_IN_ABSTRACT_TYPE("it is declared in an interface or an abstract class"),
-
-    /**
-     * {@code @Transactional} with {@code MANDATORY} or {@code NEVER} rejects the call before the method.
-     */
-    TRANSACTION_REJECTS_CALL("this kind of transaction rejects the call instead of starting a transaction"),
-
-    /**
-     * The method returns its result later, such as a {@code Uni}, and the interceptors act on completion.
-     */
-    LATER_RESULT("the method returns its result later");
+    SAME_KIND_ON_CLASS("the class has an annotation of the same kind");
 
     private final String reason;
 

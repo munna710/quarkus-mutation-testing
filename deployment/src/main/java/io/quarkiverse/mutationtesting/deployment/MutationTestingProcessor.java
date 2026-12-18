@@ -41,6 +41,9 @@ import io.quarkiverse.mutationtesting.runtime.Thresholds;
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.AnnotationsTransformerBuildItem;
 import io.quarkus.arc.deployment.SyntheticBeanBuildItem;
+import io.quarkus.arc.deployment.UnremovableBeanBuildItem;
+import io.quarkus.arc.processor.BeanInfo;
+import io.quarkus.arc.processor.InterceptorInfo;
 import io.quarkus.deployment.ApplicationArchive;
 import io.quarkus.deployment.Capabilities;
 import io.quarkus.deployment.Capability;
@@ -144,10 +147,19 @@ class MutationTestingProcessor {
 
     @BuildStep(onlyIf = IsTest.class)
     void makeTransactionsSwitchable(Capabilities capabilities, BuildProducer<AdditionalBeanBuildItem> additionalBeans,
-            BuildProducer<AnnotationsTransformerBuildItem> transformers) {
+            BuildProducer<AnnotationsTransformerBuildItem> transformers,
+            BuildProducer<UnremovableBeanBuildItem> unremovableBeans) {
         if (!capabilities.isPresent(Capability.TRANSACTIONS)) {
             return;
         }
+        unremovableBeans.produce(new UnremovableBeanBuildItem(new Predicate<BeanInfo>() {
+            @Override
+            public boolean test(BeanInfo bean) {
+                return bean instanceof InterceptorInfo interceptor
+                        && interceptor.getBindings().stream()
+                                .anyMatch(binding -> DotNames.TRANSACTIONAL.equals(binding.name()));
+            }
+        }));
         additionalBeans.produce(AdditionalBeanBuildItem.builder().setUnremovable()
                 .addBeanClasses(SwitchableTransactional.class, SwitchableTransactionOuterInterceptor.class,
                         SwitchableTransactionInnerInterceptor.class)

@@ -1,6 +1,5 @@
 package io.quarkiverse.mutationtesting.deployment;
 
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -8,12 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import jakarta.transaction.Transactional;
 import jakarta.validation.constraints.NotNull;
 
 import org.jboss.jandex.AnnotationInstance;
 import org.jboss.jandex.AnnotationTarget;
-import org.jboss.jandex.AnnotationValue;
 import org.jboss.jandex.ClassInfo;
 import org.jboss.jandex.DotName;
 import org.jboss.jandex.IndexView;
@@ -35,18 +32,6 @@ final class MutantDiscovery {
             DotNames.DENY_ALL,
             DotNames.AUTHENTICATED,
             DotNames.PERMISSIONS_ALLOWED);
-
-    private static final Set<String> TRANSACTION_TYPES_THAT_REJECT_THE_CALL = Set.of(
-            Transactional.TxType.MANDATORY.name(),
-            Transactional.TxType.NEVER.name());
-
-    private static final Set<DotName> LATER_RESULTS = Set.of(
-            DotNames.UNI,
-            DotNames.MULTI,
-            DotNames.COMPLETION_STAGE,
-            DotNames.COMPLETABLE_FUTURE,
-            DotNames.FLOW_PUBLISHER,
-            DotNames.REACTIVE_STREAMS_PUBLISHER);
 
     /**
      * Prefixes and not classes, because each of them covers several packages of test annotations.
@@ -154,32 +139,8 @@ final class MutantDiscovery {
         if (sameName != 1 || mutated == null) {
             return Switchability.OVERLOADED_METHOD;
         }
-        if (validation) {
-            return declaring.isInterface() || Modifier.isAbstract(declaring.flags())
-                    ? Switchability.DECLARED_IN_ABSTRACT_TYPE
-                    : Switchability.SWITCHABLE;
-        }
-        if (security) {
-            return ClassSecurity.asksForAPermission(declaring) ? Switchability.SAME_KIND_ON_CLASS : Switchability.SWITCHABLE;
-        }
-        if (hasAnyOf(declaring, Set.of(DotNames.TRANSACTIONAL))) {
-            return Switchability.SAME_KIND_ON_CLASS;
-        }
-        AnnotationValue type = mutated.declaredAnnotation(DotNames.TRANSACTIONAL).value();
-        if (type != null && TRANSACTION_TYPES_THAT_REJECT_THE_CALL.contains(type.asEnum())) {
-            return Switchability.TRANSACTION_REJECTS_CALL;
-        }
-        return LATER_RESULTS.contains(mutated.returnType().name())
-                ? Switchability.LATER_RESULT
+        return security && ClassSecurity.asksForAPermission(declaring)
+                ? Switchability.SAME_KIND_ON_CLASS
                 : Switchability.SWITCHABLE;
-    }
-
-    private static boolean hasAnyOf(ClassInfo declaring, Set<DotName> annotations) {
-        for (AnnotationInstance annotation : declaring.declaredAnnotations()) {
-            if (annotations.contains(annotation.name())) {
-                return true;
-            }
-        }
-        return false;
     }
 }

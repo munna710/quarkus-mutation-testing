@@ -7,15 +7,18 @@ import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
 import jakarta.transaction.Transaction;
 import jakarta.transaction.TransactionManager;
+import jakarta.transaction.Transactional;
 
 /**
  * Runs right after the transactional interceptor. While the mutant that removes {@code @Transactional}
  * from the called method is active, the method runs in the transaction of its caller, or in none, as it
- * would without the annotation. What the transactional interceptor set up is put back afterwards, so
- * that it can end its own transaction.
+ * would without the annotation. When the class has {@code @Transactional} itself, that one applies to the
+ * method from there. What the transactional interceptor set up is put back afterwards, so that it can end
+ * its own transaction.
  * <p>
- * This is only right for a method that returns its result directly. A transaction that Quarkus ends
- * when a {@code Uni} or a {@code CompletionStage} completes is not handled.
+ * The result is kept from the transactional interceptor, like the exception. Given a {@code Uni} or a
+ * {@code CompletionStage}, it would subscribe to it and keep its transaction until the result completes,
+ * and without the annotation that result goes to the caller as the method returned it.
  */
 @SwitchableTransactional
 @Interceptor
@@ -37,15 +40,17 @@ public class SwitchableTransactionInnerInterceptor {
             associate(ofCaller);
         }
         try {
-            return context.proceed();
+            Transactional ofTheClass = SwitchableTransaction.ofTheClass(context);
+            context.getContextData().put(SwitchableTransaction.RESULT,
+                    ofTheClass == null ? context.proceed() : TransactionOfTheClass.proceed(context, ofTheClass));
         } catch (Exception | Error failure) {
             context.getContextData().put(SwitchableTransaction.FAILURE, failure);
-            return null;
         } finally {
             if (changed) {
                 associate(ofInterceptor);
             }
         }
+        return null;
     }
 
     private void associate(Transaction transaction) throws Exception {

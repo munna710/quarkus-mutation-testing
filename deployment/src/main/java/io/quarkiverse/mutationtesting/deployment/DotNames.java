@@ -1,9 +1,5 @@
 package io.quarkiverse.mutationtesting.deployment;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.Flow;
-
 import jakarta.annotation.security.DenyAll;
 import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
@@ -16,8 +12,6 @@ import io.quarkiverse.mutationtesting.SuppressMutant;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactional;
 import io.quarkus.security.Authenticated;
 import io.quarkus.security.PermissionsAllowed;
-import io.smallrye.mutiny.Multi;
-import io.smallrye.mutiny.Uni;
 
 final class DotNames {
 
@@ -35,17 +29,6 @@ final class DotNames {
 
     static final DotName SUPPRESS_MUTANT = DotName.createSimple(SuppressMutant.class);
     static final DotName SUPPRESS_MUTANT_LIST = DotName.createSimple(SuppressMutant.List.class);
-
-    static final DotName UNI = DotName.createSimple(Uni.class);
-    static final DotName MULTI = DotName.createSimple(Multi.class);
-    static final DotName COMPLETION_STAGE = DotName.createSimple(CompletionStage.class);
-    static final DotName COMPLETABLE_FUTURE = DotName.createSimple(CompletableFuture.class);
-    static final DotName FLOW_PUBLISHER = DotName.createSimple(Flow.Publisher.class);
-
-    /**
-     * Named by a string because Reactive Streams is not a dependency of this module.
-     */
-    static final DotName REACTIVE_STREAMS_PUBLISHER = DotName.createSimple("org.reactivestreams.Publisher");
 
     /**
      * Named by a string because the test framework is not there when the application is not built for tests.

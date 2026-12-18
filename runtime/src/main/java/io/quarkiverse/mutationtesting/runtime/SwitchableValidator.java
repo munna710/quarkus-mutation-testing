@@ -1,6 +1,10 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -27,6 +31,7 @@ import io.quarkus.arc.Arc;
 @ApplicationScoped
 public class SwitchableValidator implements Validator {
 
+    private final Map<Method, List<Method>> declarations = new ConcurrentHashMap<>();
     private volatile Validator original;
 
     @Override
@@ -57,7 +62,7 @@ public class SwitchableValidator implements Validator {
 
     @Override
     public ExecutableValidator forExecutables() {
-        return new SwitchableExecutableValidator(original().forExecutables());
+        return new SwitchableExecutableValidator(original().forExecutables(), declarations);
     }
 
     private Validator original() {

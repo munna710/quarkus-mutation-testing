@@ -119,13 +119,13 @@ class MutantDiscoveryTest {
             "TransactionalService#secured:jakarta.annotation.security.RolesAllowed, SWITCHABLE",
             "OrderService#find:io.quarkus.security.Authenticated, OVERLOADED_METHOD",
             "SecuredResource#blocked:jakarta.annotation.security.DenyAll, SWITCHABLE",
-            "TransactionalService#inNewTransaction:jakarta.transaction.Transactional, SAME_KIND_ON_CLASS",
-            "Constraints$Declared#accept:jakarta.validation.constraints.NotNull@0, DECLARED_IN_ABSTRACT_TYPE",
-            "Constraints$Base#accept:jakarta.validation.constraints.NotNull@0, DECLARED_IN_ABSTRACT_TYPE",
-            "TransactionalService$Plain#mandatory:jakarta.transaction.Transactional, TRANSACTION_REJECTS_CALL",
-            "TransactionalService$Plain#never:jakarta.transaction.Transactional, TRANSACTION_REJECTS_CALL",
-            "TransactionalService$Plain#later:jakarta.transaction.Transactional, LATER_RESULT",
-            "TransactionalService$Plain#stage:jakarta.transaction.Transactional, LATER_RESULT",
+            "TransactionalService#inNewTransaction:jakarta.transaction.Transactional, SWITCHABLE",
+            "Constraints$Declared#accept:jakarta.validation.constraints.NotNull@0, SWITCHABLE",
+            "Constraints$Base#accept:jakarta.validation.constraints.NotNull@0, SWITCHABLE",
+            "TransactionalService$Plain#mandatory:jakarta.transaction.Transactional, SWITCHABLE",
+            "TransactionalService$Plain#never:jakarta.transaction.Transactional, SWITCHABLE",
+            "TransactionalService$Plain#later:jakarta.transaction.Transactional, SWITCHABLE",
+            "TransactionalService$Plain#stage:jakarta.transaction.Transactional, SWITCHABLE",
             "Constraints#several:jakarta.validation.constraints.Size$List@0, NO_SWITCH_FOR_ANNOTATION"
     })
     void aMutantIsSwitchedAtRunTimeOnlyWhenTheResultIsTheSame(String name, Switchability expected) {
