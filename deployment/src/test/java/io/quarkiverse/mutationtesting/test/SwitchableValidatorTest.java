@@ -2,9 +2,13 @@ package io.quarkiverse.mutationtesting.test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+
+import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -14,6 +18,7 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.QueryParam;
 
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -26,10 +31,14 @@ public class SwitchableValidatorTest {
 
     @RegisterExtension
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
-            .withApplicationRoot(jar -> jar.addClasses(ValidatedResource.class, Registry.class, Item.class));
+            .withApplicationRoot(jar -> jar.addClasses(ValidatedResource.class, Registry.class, Item.class, Catalog.class,
+                    ShelfCatalog.class));
 
     @Inject
     Registry registry;
+
+    @Inject
+    Catalog catalog;
 
     @AfterEach
     public void switchOff() {
@@ -86,6 +95,27 @@ public class SwitchableValidatorTest {
         assertThat(registry.find("missing")).isNull();
     }
 
+    @Test
+    public void activeMutantRemovesTheConstraintThatAnInterfaceDeclares() {
+        assertThatThrownBy(() -> catalog.find(null)).isInstanceOf(ConstraintViolationException.class);
+
+        switchOn(Catalog.class, "find", NotNull.class, 0);
+        assertThat(catalog.find(null)).isEqualTo("none");
+    }
+
+    @Test
+    public void activeMutantLeavesTheConstraintOfTheSameKindThatTheImplementationAdds() {
+        assertThat(violationsOf(() -> catalog.title(""))).hasSize(2);
+
+        System.setProperty(ActiveMutant.PROPERTY, Catalog.class.getName() + "#title:" + Size.class.getName());
+        assertThat(violationsOf(() -> catalog.title(""))).hasSize(1);
+        assertThat(violationsOf(() -> catalog.title("abc"))).hasSize(1);
+    }
+
+    private static Set<ConstraintViolation<?>> violationsOf(ThrowingCallable call) {
+        return catchThrowableOfType(ConstraintViolationException.class, call).getConstraintViolations();
+    }
+
     private static void switchOn(Class<?> type, String method, Class<?> annotation, int parameter) {
         System.setProperty(ActiveMutant.PROPERTY,
                 type.getName() + "#" + method + ":" + annotation.getName() + "@" + parameter);
@@ -133,6 +163,29 @@ public class SwitchableValidatorTest {
 
         public Item(String name) {
             this.name = name;
+        }
+    }
+
+    public interface Catalog {
+
+        String find(@NotNull String id);
+
+        @Size(min = 1)
+        String title(String id);
+    }
+
+    @ApplicationScoped
+    public static class ShelfCatalog implements Catalog {
+
+        @Override
+        public String find(String id) {
+            return id == null ? "none" : id;
+        }
+
+        @Override
+        @Size(min = 5)
+        public String title(String id) {
+            return id;
         }
     }
 }

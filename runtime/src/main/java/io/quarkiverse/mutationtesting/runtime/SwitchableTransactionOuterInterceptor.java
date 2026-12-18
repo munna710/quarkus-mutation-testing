@@ -5,13 +5,20 @@ import jakarta.inject.Inject;
 import jakarta.interceptor.AroundInvoke;
 import jakarta.interceptor.Interceptor;
 import jakarta.interceptor.InvocationContext;
+import jakarta.transaction.Transaction;
 import jakarta.transaction.TransactionManager;
+import jakarta.transaction.Transactional;
 
 /**
  * Runs right before the transactional interceptor. While the mutant that removes {@code @Transactional}
  * from the called method is active, it remembers the transaction of the caller and, once the
- * transactional interceptor is done, throws the exception of the method again. The transactional
- * interceptor never sees that exception, so it does not mark the transaction of the caller for rollback.
+ * transactional interceptor is done, returns the result of the method or throws its exception again. The
+ * transactional interceptor never sees that exception, so it does not mark the transaction of the caller
+ * for rollback.
+ * <p>
+ * {@code MANDATORY} and {@code NEVER} reject a call instead of changing the transaction. So that the
+ * transactional interceptor lets the call through, as it would without the annotation, it finds a transaction
+ * that is only there for it, or none, and the transaction of the caller is put back afterwards.
  */
 @SwitchableTransactional
 @Interceptor
@@ -27,8 +34,25 @@ public class SwitchableTransactionOuterInterceptor {
         if (!SwitchableTransaction.isRemovedFrom(context)) {
             return context.proceed();
         }
-        context.getContextData().put(SwitchableTransaction.CALLER_TRANSACTION, transactionManager.getTransaction());
-        Object result = context.proceed();
+        Transaction ofCaller = transactionManager.getTransaction();
+        context.getContextData().put(SwitchableTransaction.CALLER_TRANSACTION, ofCaller);
+        Transactional.TxType type = SwitchableTransaction.typeOf(context);
+        boolean mandatoryWithoutOne = type == Transactional.TxType.MANDATORY && ofCaller == null;
+        boolean neverWithOne = type == Transactional.TxType.NEVER && ofCaller != null;
+        if (mandatoryWithoutOne) {
+            transactionManager.begin();
+        } else if (neverWithOne) {
+            transactionManager.suspend();
+        }
+        try {
+            context.proceed();
+        } finally {
+            if (mandatoryWithoutOne) {
+                transactionManager.rollback();
+            } else if (neverWithOne) {
+                transactionManager.resume(ofCaller);
+            }
+        }
         Object failure = context.getContextData().remove(SwitchableTransaction.FAILURE);
         if (failure instanceof Exception exception) {
             throw exception;
@@ -36,6 +60,6 @@ public class SwitchableTransactionOuterInterceptor {
         if (failure instanceof Error error) {
             throw error;
         }
-        return result;
+        return context.getContextData().remove(SwitchableTransaction.RESULT);
     }
 }
