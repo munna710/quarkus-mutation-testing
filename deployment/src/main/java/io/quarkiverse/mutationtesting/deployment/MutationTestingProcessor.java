@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.TreeMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -25,7 +24,6 @@ import org.jboss.jandex.DotName;
 import org.jboss.jandex.MethodInfo;
 import org.jboss.logging.Logger;
 
-import io.quarkiverse.mutationtesting.runtime.ClassSecurityChecks;
 import io.quarkiverse.mutationtesting.runtime.Mutant;
 import io.quarkiverse.mutationtesting.runtime.MutationReport;
 import io.quarkiverse.mutationtesting.runtime.MutationRun;
@@ -35,7 +33,6 @@ import io.quarkiverse.mutationtesting.runtime.RequestTargetProbe;
 import io.quarkiverse.mutationtesting.runtime.RunLimit;
 import io.quarkiverse.mutationtesting.runtime.Switchability;
 import io.quarkiverse.mutationtesting.runtime.SwitchableSecurityCheckStorage;
-import io.quarkiverse.mutationtesting.runtime.SwitchableSecurityRecorder;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionInnerInterceptor;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactionOuterInterceptor;
 import io.quarkiverse.mutationtesting.runtime.SwitchableTransactional;
@@ -50,8 +47,6 @@ import io.quarkus.deployment.Capability;
 import io.quarkus.deployment.IsTest;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
-import io.quarkus.deployment.annotations.ExecutionTime;
-import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.ApplicationArchivesBuildItem;
 import io.quarkus.deployment.builditem.BytecodeTransformerBuildItem;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
@@ -70,6 +65,7 @@ import io.smallrye.classfile.ClassFile;
 import io.smallrye.classfile.ClassModel;
 import io.smallrye.classfile.ClassTransform;
 import io.smallrye.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import io.smallrye.common.annotation.Identifier;
 
 class MutationTestingProcessor {
 
@@ -119,26 +115,23 @@ class MutationTestingProcessor {
      * mutant that removes the security annotation of that method is active.
      */
     @BuildStep(onlyIf = IsTest.class)
-    @Record(ExecutionTime.STATIC_INIT)
     void applyTheSecurityCheckOfTheClassWithoutTheOneOfTheMethod(Capabilities capabilities,
             ApplicationArchivesBuildItem archives, Optional<ClassSecurityCheckStorageBuildItem> checksOfClasses,
-            SwitchableSecurityRecorder recorder, BuildProducer<SyntheticBeanBuildItem> syntheticBeans) {
+            BuildProducer<SyntheticBeanBuildItem> syntheticBeans) {
         if (!capabilities.isPresent(Capability.SECURITY)) {
             return;
         }
-        Map<String, SecurityCheck> checks = new TreeMap<>();
         for (AnnotationInstance annotation : ClassSecurity.checkedWithoutTheMethod(archives.getRootArchive().getIndex())) {
             DotName className = annotation.target().asClass().name();
-            if (checksOfClasses.isPresent()
-                    && checksOfClasses.get().getSecurityCheck(className) instanceof SecurityCheck check) {
-                checks.put(className.toString(), check);
-            } else {
+            Object check = checksOfClasses.map(checks -> checks.getSecurityCheck(className)).orElse(null);
+            if (check == null) {
                 throw new IllegalStateException("Quarkus did not build the security check of @" + annotation.name()
                         + " on " + className + ", which the mutants of the methods of that class need");
             }
+            syntheticBeans.produce(SyntheticBeanBuildItem.configure(SecurityCheck.class).scope(Singleton.class)
+                    .unremovable().addQualifier().annotation(Identifier.class).addValue("value", className.toString())
+                    .done().runtimeProxy(check).done());
         }
-        syntheticBeans.produce(SyntheticBeanBuildItem.configure(ClassSecurityChecks.class).scope(Singleton.class)
-                .unremovable().supplier(recorder.checksOfClasses(checks)).done());
     }
 
     @BuildStep(onlyIf = IsTest.class)

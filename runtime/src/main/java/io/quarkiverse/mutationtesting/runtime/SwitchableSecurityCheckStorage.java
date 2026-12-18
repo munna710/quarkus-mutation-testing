@@ -6,6 +6,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Alternative;
+import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Inject;
@@ -14,6 +16,7 @@ import io.quarkus.arc.Arc;
 import io.quarkus.security.spi.runtime.MethodDescription;
 import io.quarkus.security.spi.runtime.SecurityCheck;
 import io.quarkus.security.spi.runtime.SecurityCheckStorage;
+import io.smallrye.common.annotation.Identifier;
 
 /**
  * Replaces the security check storage of Quarkus in tests and hands out checks that can be switched off,
@@ -32,7 +35,8 @@ public class SwitchableSecurityCheckStorage implements SecurityCheckStorage {
     private volatile SecurityCheckStorage original;
 
     @Inject
-    ClassSecurityChecks checksOfClasses;
+    @Any
+    Instance<SecurityCheck> checksOfClasses;
 
     @Override
     public SecurityCheck getSecurityCheck(MethodDescription methodDescription) {
@@ -46,8 +50,8 @@ public class SwitchableSecurityCheckStorage implements SecurityCheckStorage {
     }
 
     private SecurityCheck checkWithoutTheAnnotationOf(MethodDescription method, SecurityCheckStorage storage) {
-        SecurityCheck ofTheClass = checksOfClasses.of(method.getClassName());
-        return ofTheClass != null ? ofTheClass : storage.getDefaultSecurityCheck();
+        Instance<SecurityCheck> ofTheClass = checksOfClasses.select(Identifier.Literal.of(method.getClassName()));
+        return ofTheClass.isResolvable() ? ofTheClass.get() : storage.getDefaultSecurityCheck();
     }
 
     @Override
