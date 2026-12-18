@@ -17,6 +17,7 @@ import io.quarkiverse.mutationtesting.runtime.Switchability;
 import io.quarkiverse.mutationtesting.test.discovery.Constraints;
 import io.quarkiverse.mutationtesting.test.discovery.OrderService;
 import io.quarkiverse.mutationtesting.test.discovery.OrderServiceTest;
+import io.quarkiverse.mutationtesting.test.discovery.PermittedResource;
 import io.quarkiverse.mutationtesting.test.discovery.SecuredResource;
 import io.quarkiverse.mutationtesting.test.discovery.TransactionalService;
 
@@ -117,7 +118,7 @@ class MutantDiscoveryTest {
             "SecuredResource#write:jakarta.transaction.Transactional, SWITCHABLE",
             "TransactionalService#secured:jakarta.annotation.security.RolesAllowed, SWITCHABLE",
             "OrderService#find:io.quarkus.security.Authenticated, OVERLOADED_METHOD",
-            "SecuredResource#blocked:jakarta.annotation.security.DenyAll, SAME_KIND_ON_CLASS",
+            "SecuredResource#blocked:jakarta.annotation.security.DenyAll, SWITCHABLE",
             "TransactionalService#inNewTransaction:jakarta.transaction.Transactional, SAME_KIND_ON_CLASS",
             "Constraints$Declared#accept:jakarta.validation.constraints.NotNull@0, DECLARED_IN_ABSTRACT_TYPE",
             "Constraints$Base#accept:jakarta.validation.constraints.NotNull@0, DECLARED_IN_ABSTRACT_TYPE",
@@ -130,5 +131,13 @@ class MutantDiscoveryTest {
     void aMutantIsSwitchedAtRunTimeOnlyWhenTheResultIsTheSame(String name, Switchability expected) {
         assertThat(mutants.entrySet()).filteredOn(entry -> entry.getKey().name().equals(PACKAGE + name)).singleElement()
                 .extracting(Map.Entry::getValue).isEqualTo(expected);
+    }
+
+    @Test
+    void aMutantIsNotSwitchedWhenTheClassAsksForAPermission() throws IOException {
+        Map<Mutant, Switchability> found = MutantDiscovery.mutants(Index.of(PermittedResource.class),
+                MutantSelection.everything());
+
+        assertThat(found.values()).containsExactly(Switchability.SAME_KIND_ON_CLASS);
     }
 }

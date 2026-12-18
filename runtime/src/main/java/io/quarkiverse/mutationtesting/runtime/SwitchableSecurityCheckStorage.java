@@ -8,6 +8,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Alternative;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
+import jakarta.inject.Inject;
 
 import io.quarkus.arc.Arc;
 import io.quarkus.security.spi.runtime.MethodDescription;
@@ -30,6 +31,9 @@ public class SwitchableSecurityCheckStorage implements SecurityCheckStorage {
     private final Map<MethodDescription, SecurityCheck> switchableChecks = new ConcurrentHashMap<>();
     private volatile SecurityCheckStorage original;
 
+    @Inject
+    ClassSecurityChecks checksOfClasses;
+
     @Override
     public SecurityCheck getSecurityCheck(MethodDescription methodDescription) {
         SecurityCheckStorage storage = original();
@@ -38,7 +42,12 @@ public class SwitchableSecurityCheckStorage implements SecurityCheckStorage {
             return null;
         }
         return switchableChecks.computeIfAbsent(methodDescription,
-                method -> new SwitchableSecurityCheck(check, storage.getDefaultSecurityCheck(), method));
+                method -> new SwitchableSecurityCheck(check, checkWithoutTheAnnotationOf(method, storage), method));
+    }
+
+    private SecurityCheck checkWithoutTheAnnotationOf(MethodDescription method, SecurityCheckStorage storage) {
+        SecurityCheck ofTheClass = checksOfClasses.of(method.getClassName());
+        return ofTheClass != null ? ofTheClass : storage.getDefaultSecurityCheck();
     }
 
     @Override
