@@ -59,9 +59,13 @@ public class MutantCoverageTest {
 
         assertThat(Files.readAllLines(coverage)).containsExactlyInAnyOrder(
                 "org.acme.FirstTest\t" + RESOURCE + "#admin",
+                "org.acme.FirstTest\t" + RESOURCE + "#admin()",
                 "org.acme.FirstTest\t" + RESOURCE + "#greet",
+                "org.acme.FirstTest\t" + RESOURCE + "#greet(java.lang.String)",
                 "org.acme.SecondTest\t" + RESOURCE + "#greet",
-                "org.acme.SecondTest\t" + RESOURCE + "#save");
+                "org.acme.SecondTest\t" + RESOURCE + "#greet(java.lang.String)",
+                "org.acme.SecondTest\t" + RESOURCE + "#save",
+                "org.acme.SecondTest\t" + RESOURCE + "#save()");
     }
 
     @Test
@@ -76,7 +80,9 @@ public class MutantCoverageTest {
 
         assertThat(Files.readAllLines(coverage)).containsExactlyInAnyOrder(
                 "org.acme.FirstTest\t" + RESOURCE + "#admin",
-                "org.acme.FirstTest\t" + RESOURCE + "#save");
+                "org.acme.FirstTest\t" + RESOURCE + "#admin()",
+                "org.acme.FirstTest\t" + RESOURCE + "#save",
+                "org.acme.FirstTest\t" + RESOURCE + "#save()");
     }
 
     @Test
@@ -89,7 +95,9 @@ public class MutantCoverageTest {
 
         assertThat(Files.readAllLines(coverage)).containsExactly(
                 "org.acme.FirstTest\t" + RESOURCE + "#admin\torg.acme.FirstTest#forbidden()",
-                "org.acme.FirstTest\t" + RESOURCE + "#admin\torg.acme.FirstTest#allowed()");
+                "org.acme.FirstTest\t" + RESOURCE + "#admin()\torg.acme.FirstTest#forbidden()",
+                "org.acme.FirstTest\t" + RESOURCE + "#admin\torg.acme.FirstTest#allowed()",
+                "org.acme.FirstTest\t" + RESOURCE + "#admin()\torg.acme.FirstTest#allowed()");
     }
 
     @Test

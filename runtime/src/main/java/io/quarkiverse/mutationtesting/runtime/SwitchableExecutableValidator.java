@@ -129,7 +129,8 @@ final class SwitchableExecutableValidator implements ExecutableValidator {
 
     private static void reached(List<Method> declared) {
         for (Method declaration : declared) {
-            MutantCoverage.reached(declaration.getDeclaringClass().getName(), declaration.getName());
+            MutantCoverage.reached(declaration.getDeclaringClass().getName(), declaration.getName(),
+                    ActiveMutant.parameterTypesOf(declaration));
         }
     }
 
@@ -174,7 +175,8 @@ final class SwitchableExecutableValidator implements ExecutableValidator {
         for (Method declaration : declared) {
             String className = declaration.getDeclaringClass().getName();
             for (int index = ActiveMutant.ON_METHOD; index < declaration.getParameterCount(); index++) {
-                String annotation = ActiveMutant.annotationRemovedFrom(className, declaration.getName(), index);
+                String annotation = ActiveMutant.annotationRemovedFrom(className, declaration.getName(),
+                        ActiveMutant.parameterTypesOf(declaration), index);
                 if (annotation != null) {
                     return new Removed(declaration, index, annotation);
                 }

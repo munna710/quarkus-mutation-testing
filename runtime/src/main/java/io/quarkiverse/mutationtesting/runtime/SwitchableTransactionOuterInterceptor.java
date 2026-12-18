@@ -1,5 +1,7 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.lang.reflect.Method;
+
 import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
 import jakarta.interceptor.AroundInvoke;
@@ -30,7 +32,10 @@ public class SwitchableTransactionOuterInterceptor {
 
     @AroundInvoke
     public Object intercept(InvocationContext context) throws Exception {
-        MutantCoverage.reached(context.getMethod().getDeclaringClass().getName(), context.getMethod().getName());
+        Method method = context.getMethod();
+        MutantCoverage.reached(method.getDeclaringClass().getName(), method.getName(),
+                ActiveMutant.parameterTypesOf(method));
+
         if (!SwitchableTransaction.isRemovedFrom(context)) {
             return context.proceed();
         }

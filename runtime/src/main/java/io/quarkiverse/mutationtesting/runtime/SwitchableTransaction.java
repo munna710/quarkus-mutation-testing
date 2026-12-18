@@ -1,5 +1,7 @@
 package io.quarkiverse.mutationtesting.runtime;
 
+import java.lang.reflect.Method;
+
 import jakarta.interceptor.InvocationContext;
 import jakarta.transaction.Transactional;
 
@@ -35,8 +37,9 @@ final class SwitchableTransaction {
     }
 
     static boolean isRemovedFrom(InvocationContext context) {
+        Method method = context.getMethod();
         return TRANSACTIONAL.equals(ActiveMutant.annotationRemovedFrom(
-                context.getMethod().getDeclaringClass().getName(), context.getMethod().getName(),
-                ActiveMutant.ON_METHOD));
+                method.getDeclaringClass().getName(), method.getName(),
+                ActiveMutant.parameterTypesOf(method), ActiveMutant.ON_METHOD));
     }
 }

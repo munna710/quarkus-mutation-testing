@@ -1,6 +1,8 @@
 package io.quarkiverse.mutationtesting.runtime;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 
 import io.quarkus.security.identity.SecurityIdentity;
@@ -25,12 +27,14 @@ final class SwitchableSecurityCheck implements SecurityCheck {
     private final SecurityCheck checkWithoutAnnotation;
     private final String className;
     private final String methodName;
+    private final List<String> parameterTypes;
 
     SwitchableSecurityCheck(SecurityCheck original, SecurityCheck checkWithoutAnnotation, MethodDescription method) {
         this.original = original;
         this.checkWithoutAnnotation = checkWithoutAnnotation;
         this.className = method.getClassName();
         this.methodName = method.getMethodName();
+        this.parameterTypes = method.getParameterTypes() == null ? null : Arrays.asList(method.getParameterTypes());
     }
 
     @Override
@@ -72,7 +76,9 @@ final class SwitchableSecurityCheck implements SecurityCheck {
     }
 
     private SecurityCheck current() {
-        MutantCoverage.reached(className, methodName);
-        return ActiveMutant.isAnyOf(className, methodName, SECURITY_ANNOTATIONS) ? checkWithoutAnnotation : original;
+        MutantCoverage.reached(className, methodName, parameterTypes);
+        return ActiveMutant.isAnyOf(className, methodName, parameterTypes, SECURITY_ANNOTATIONS)
+                ? checkWithoutAnnotation
+                : original;
     }
 }

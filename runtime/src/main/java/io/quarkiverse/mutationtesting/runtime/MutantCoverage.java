@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -19,6 +20,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * a test is running. The running test class is kept in a system property, because the code that runs
  * the tests does not share a class loader with the application. Every line of the file is a test class
  * and {@code <class>#<method>}, separated by a tab, and then the name of the test when it is known.
+ * When the types of the parameters are known, a second line names the method with them, as
+ * {@code <class>#<method>(<types>)}, so that the tests of each overload can be told apart.
  */
 public final class MutantCoverage {
 
@@ -39,6 +42,13 @@ public final class MutantCoverage {
     }
 
     static void reached(String className, String methodName) {
+        reached(className, methodName, null);
+    }
+
+    /**
+     * @param parameterTypes the type names of the running method, or null when they are not known
+     */
+    static void reached(String className, String methodName, List<String> parameterTypes) {
         String file = System.getProperty(FILE_PROPERTY, System.getenv(FILE_ENVIRONMENT_VARIABLE));
         if (file == null) {
             return;
@@ -52,7 +62,15 @@ public final class MutantCoverage {
             RECORDED.clear();
         }
         String name = System.getProperty(CURRENT_TEST_NAME_PROPERTY);
-        String line = test + "\t" + className + "#" + methodName + (name == null ? "" : "\t" + name);
+        String method = className + "#" + methodName;
+        record(file, path, test, method, name);
+        if (parameterTypes != null) {
+            record(file, path, test, method + "(" + String.join(",", parameterTypes) + ")", name);
+        }
+    }
+
+    private static void record(String file, Path path, String test, String method, String name) {
+        String line = test + "\t" + method + (name == null ? "" : "\t" + name);
         if (RECORDED.add(file + "\t" + line)) {
             append(path, line);
         }
